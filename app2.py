@@ -1,72 +1,214 @@
-from langchain.prompts import PromptTemplate
-from langchain_core.runnables import RunnablePassthrough
-from langchain_core.output_parsers import StrOutputParser
-from langchain_google_genai import ChatGoogleGenerativeAI
-from labelLessReteiver import get_retriever
-from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Body, UploadFile, File
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from typing import List, Dict
+from retriever import generate_response, rag_manager
 import os
+import shutil
+from dotenv import load_dotenv
+import uvicorn
+import json
+from scrapy.crawler import CrawlerProcess
+from scrapy.utils.project import get_project_settings
+
+from scrapy.utils.log import configure_logging
+from myproject.myproject.spiders.myspider import ContentExtractorSpider
+from myproject.myproject.spiders.spiders import SubdirectorySpider
 
 load_dotenv()
+app = FastAPI()
 
-def format_docs(docs):
-    return "\n\n".join(doc.page_content for doc in docs)
+class ChatMessage(BaseModel):
+    role: str
+    content: str
 
-model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOOGLE_API_KEY2"], temperature=0.2)
+class ChatRequest(BaseModel):
+    messages: List[ChatMessage]
+    customer_id: str
 
-template = """
-You are a helpful and informative chatbot that answers questions using text from the reference passage included below. 
-Respond in a complete sentence and make sure that your response is easy to understand for everyone, elaborate more from your side. 
-Maintain a friendly and conversational tone. If the passage is irrelevant, feel free to ignore it, please make sure you are right about the information you are providing from the data, and process the complete information before answering the question.
+class ChatResponse(BaseModel):
+    response: str
 
-PASSAGE: {context}
-
-CONVERSATION HISTORY:
-{history}
-
-CURRENT QUESTION: {query}
-
-ANSWER:
-
-"""
-QA_CHAIN_PROMPT = PromptTemplate.from_template(template)
-
-def generate_response(query, history, customer_id):
-    retriever = get_retriever(customer_id)
-
-    def _combine_documents(docs):
-        return format_docs(docs)
+@app.post("/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest):
+    if not request.messages:
+        raise HTTPException(status_code=400, detail="No messages provided")
     
-    rag_chain = (
-        {
-            "context": lambda x: _combine_documents(retriever.invoke(x["query"])),
-            "query": RunnablePassthrough(),
-            "history": RunnablePassthrough(),
-        }
-        | QA_CHAIN_PROMPT
-        | model
-        | StrOutputParser()
-    )
-    result = rag_chain.invoke(input={"query": query, "history": history})
-    return result
+    history = [{"human": msg.content, "ai": ""} for msg in request.messages[:-1] if msg.role == "user"]
+    for i, msg in enumerate(request.messages[:-1]):
+        if msg.role == "assistant" and i > 0:
+            history[i-1]["ai"] = msg.content
+    
+    query = request.messages[-1].content
+    formatted_history = "\n".join([f"Human: {h['human']}\nAI: {h['ai']}" for h in history])
+    
+    response = generate_response(query, formatted_history, request.customer_id)
+    return ChatResponse(response=response)
 
-def format_history(history):
-    return "\n".join([f"Human: {h['human']}\nAI: {h['ai']}" for h in history])
+@app.post("/upload_document")
+async def upload_document(customer_id: str = Body(...), file: UploadFile = File(...)):
+    try:
 
-def chat_loop(customer_id):
-    print(f"Welcome to the RAG Chatbot for Customer {customer_id}! Type 'exit' to end the conversation.")
-    history = []
-    while True:
-        user_input = input("\nYou: ")
-        if user_input.lower() == 'exit':
-            print("Thank you for using the RAG Chatbot. Goodbye!")
-            break
-        formatted_history = format_history(history)
-        response = generate_response(user_input, formatted_history, customer_id)
-        print(f"\nChatbot: {response}")
-        history.append({"human": user_input, "ai": response})
-        if len(history) > 10: 
-            history = history[-10:]
+        temp_customer_dir = f"Temp_Dataset_customer{customer_id}"
+        os.makedirs(temp_customer_dir, exist_ok=True)
+
+        file_path = os.path.join(temp_customer_dir, file.filename)
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        
+        return JSONResponse(content={
+            "message": f"File uploaded successfully to temporary directory for customer {customer_id}",
+            "file_name": file.filename
+        }, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/finish_documents")
+async def finish_documents(customer_id: str = Body(...)):
+    try:
+        temp_customer_dir = f"Temp_Dataset_customer{customer_id}"
+        final_customer_dir = f"Dataset_customer{customer_id}"
+        if not os.path.exists(temp_customer_dir):
+            raise HTTPException(status_code=400, detail=f"No temporary documents found for customer {customer_id}")
+        
+  
+        os.makedirs(final_customer_dir, exist_ok=True)
+        for filename in os.listdir(temp_customer_dir):
+            shutil.move(os.path.join(temp_customer_dir, filename), os.path.join(final_customer_dir, filename))
+        
+   
+        shutil.rmtree(temp_customer_dir)
+        await update_dataset(customer_id, final_customer_dir)     
+        return JSONResponse(content={
+            "message": f"Documents finalized and dataset updated for customer {customer_id}"
+        }, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/update_dataset")
+async def update_dataset(customer_id: str = Body(...), new_directory: str = Body(...)):
+    try:
+        rag_manager.update_customer_dataset(customer_id, new_directory)
+        return {"message": f"Dataset updated successfully for customer {customer_id}"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+        
+@app.post("/run_subdirectory_spider")
+async def run_subdirectory_spider(user_url: str, customer_id: str):
+    try:
+
+        subdir_output_file = f"output_customer{customer_id}.json"
+        subdir_process = CrawlerProcess(get_project_settings())
+        subdir_process.crawl(SubdirectorySpider, start_urls=[user_url])
+        subdir_process.start()
+
+        
+        with open(subdir_output_file, 'w') as f:
+            subdirectory_urls = json.load(f)
+
+        return {"message": "Subdirectory spider completed successfully", 
+                "output_file": subdir_output_file,
+                "url_count": len(subdirectory_urls)}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+
+@app.post("/run_content_extraction")
+async def run_content_extraction(customer_id: str):
+    try:
+       
+        subdir_output_file = f"output_customer{customer_id}.json"
+        with open(subdir_output_file, 'r') as f:
+            subdirectory_urls = json.load(f)
+
+        
+        content_output_file = f"content_customer{customer_id}.json"
+        content_process = CrawlerProcess(get_project_settings())
+        content_process.crawl(ContentExtractorSpider, urls=subdirectory_urls)
+        content_process.start()
+
+        
+        with open(content_output_file, 'r', encoding='utf-8') as json_file:
+            scraped_data = json.load(json_file)
+
+        
+        text_content = ""
+        for item in scraped_data:
+            text_content += f"URL: {item['url']}\n{item['content']}\n\n"
+
+       
+        customer_dir = f"Dataset_customer{customer_id}"
+        os.makedirs(customer_dir, exist_ok=True)
+        text_file_path = os.path.join(customer_dir, f"scraped_content_{customer_id}.txt")
+        with open(text_file_path, 'w', encoding='utf-8') as text_file:
+            text_file.write(text_content)
+
+       
+        new_directory = os.path.dirname(text_file_path)
+        await update_dataset(customer_id, new_directory)
+
+        return {"message": "Content extraction completed successfully", 
+                "output_file": text_file_path,
+                "extracted_url_count": len(scraped_data)}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+
+@app.post("/add_text_to_dataset")
+async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Body(...)):
+    try:
+        
+        customer_dir = f"Dataset_customer{customer_id}"
+        os.makedirs(customer_dir, exist_ok=True)
+
+        
+        text_file_path = os.path.join(customer_dir, f"manual_input_{customer_id}.txt")
+        with open(text_file_path, 'w', encoding='utf-8') as text_file:
+            text_file.write(user_text)
+
+        await update_dataset(customer_id, customer_dir)
+
+        return JSONResponse(content={
+            "message": f"Text added successfully to dataset for customer {customer_id}",
+            "text_file": f"manual_input_{customer_id}.txt"
+        }, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/add_faq")
+async def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str = Body(...)):
+    try:
+        customer_dir = f"Dataset_customer{customer_id}"
+        os.makedirs(customer_dir, exist_ok=True)
+        
+        faq_file_path = os.path.join(customer_dir, f"faq_{customer_id}.json")
+        
+        
+        if os.path.exists(faq_file_path):
+            with open(faq_file_path, 'r', encoding='utf-8') as faq_file:
+                faq_data = json.load(faq_file)
+        else:
+            faq_data = {}
+
+        faq_data[question] = answer
+
+        with open(faq_file_path, 'w', encoding='utf-8') as faq_file:
+            json.dump(faq_data, faq_file, indent=4)
+
+        await update_dataset(customer_id, customer_dir)
+
+        return JSONResponse(content={
+            "message": f"FAQ added successfully for customer {customer_id}",
+            "faq_file": f"faq_{customer_id}.json"
+        }, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 
 if __name__ == "__main__":
-    customer_id = input("Enter customer ID: ")
-    chat_loop(customer_id)
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
