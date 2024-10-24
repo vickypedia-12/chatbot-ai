@@ -13,7 +13,7 @@ from scrapy.utils.project import get_project_settings
 
 from scrapy.utils.log import configure_logging
 from myproject.myproject.spiders.myspider import ContentExtractorSpider
-from myproject.myproject.spiders.spiders import SubdirectorySpider
+from myproject.myproject.spiders.subdirectory_spider import SubdirectorySpider
 
 load_dotenv()
 app = FastAPI()
