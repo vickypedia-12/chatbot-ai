@@ -30,6 +30,13 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
 
+
+    # Test endpoint
+@app.get("/")
+async def root():
+    return {"message": "Welcome to the RAG Chatbot API!"}
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     if not request.messages:
