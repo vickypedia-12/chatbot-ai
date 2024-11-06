@@ -38,6 +38,10 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
 
+@app.get("/")
+async def root():
+    return {"message": "Welcome to the API"}
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     if not request.messages:
@@ -95,10 +99,11 @@ async def finish_documents(customer_id: str = Body(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/update_dataset")
-async def update_dataset(customer_id: str = Body(...), new_directory: str = Body(...)):
+def update_dataset(customer_id: str, new_directory: str):
     try:
+        print(f"Updating dataset for customer_id: {customer_id}, new_directory: {new_directory}")
         rag_manager.update_customer_dataset(customer_id, new_directory)
-        return {"message": f"Dataset updated successfully for customer {customer_id}"}
+        print(f"Dataset updated successfully for customer {customer_id}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
         
@@ -188,14 +193,13 @@ async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Bod
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/add_faq")
-async def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str = Body(...)):
+def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str = Body(...)):
     try:
         customer_dir = f"Dataset_customer{customer_id}"
         os.makedirs(customer_dir, exist_ok=True)
-        
+
         faq_file_path = os.path.join(customer_dir, f"faq_{customer_id}.json")
-        
-        
+
         if os.path.exists(faq_file_path):
             with open(faq_file_path, 'r', encoding='utf-8') as faq_file:
                 faq_data = json.load(faq_file)
@@ -207,7 +211,7 @@ async def add_faq(customer_id: str = Body(...), question: str = Body(...), answe
         with open(faq_file_path, 'w', encoding='utf-8') as faq_file:
             json.dump(faq_data, faq_file, indent=4)
 
-        await update_dataset(customer_id, customer_dir)
+        update_dataset(customer_id, customer_dir)
 
         return JSONResponse(content={
             "message": f"FAQ added successfully for customer {customer_id}",

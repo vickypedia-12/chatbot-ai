@@ -1,5 +1,5 @@
-
 import time
+import json
 from typing import List
 from langchain_core.documents import Document
 from langchain.text_splitter import RecursiveCharacterTextSplitter
@@ -72,6 +72,9 @@ class CustomerRAG:
             
             if self.vectorstore._collection.count() == 0:
                 self.load_documents()
+        
+        if self.vectorstore._collection.count() == 0:
+            raise ValueError("Vectorstore is empty. Please ensure documents are loaded properly.")
         
         return self.vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 5})
 
@@ -171,17 +174,40 @@ class CustomerRAG:
             if file_extension in loaders:
                 loader = loaders[file_extension](file_path)
                 new_documents.extend(loader.load())
+            elif file_extension == ".json":
+                # Handle JSON files (e.g., FAQ files)
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    for question, answer in data.items():
+                        content = f"Question: {question}\nAnswer: {answer}"
+                        doc = Document(page_content=content, metadata={"source": file_path})
+                        new_documents.append(doc)
+            else:
+                print(f"Unsupported file type: {file_extension} for file {file}")
 
-        text_splitter = RecursiveCharacterTextSplitter(chunk_size=1024, chunk_overlap=200, add_start_index=True)
+        if not new_documents:
+            print(f"No new documents found in directory {new_directory}")
+            return
+
+        text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=1024, chunk_overlap=200, add_start_index=True
+        )
         new_texts = text_splitter.split_documents(new_documents)
+
+        if not new_texts:
+            print("No text chunks created from documents.")
+            return
 
         labeled_texts = self.label_documents(new_texts)
         if not self.vectorstore:
-            self.vectorstore = Chroma(persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings)
-        
-        self.vectorstore.add_documents(labeled_texts)
-        print(f"Added {len(labeled_texts)} new document chunks to the database for customer {self.customer_id}.")
+            self.vectorstore = Chroma(
+                persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings
+            )
 
+        self.vectorstore.add_documents(labeled_texts)
+        print(
+            f"Added {len(labeled_texts)} new document chunks to the database for customer {self.customer_id}."
+        )
 class RAGChatbotManager:
     def __init__(self):
         self.customer_rags = {}
@@ -221,7 +247,10 @@ ANSWER:
 QA_CHAIN_PROMPT = PromptTemplate.from_template(template)
 
 def generate_response(query, history, customer_id):
-    retriever = get_retriever(customer_id)
+    try:
+        retriever = get_retriever(customer_id)
+    except ValueError as e:
+        return str(e)
 
     def _combine_documents(docs):
         return format_docs(docs)
