@@ -6,14 +6,16 @@ from typing import List
 from retriever import generate_response, rag_manager
 import os
 import shutil
+import logging
+
 from dotenv import load_dotenv
 import uvicorn
+import asyncio
 import json
 from scrapy.crawler import CrawlerProcess
 from scrapy.utils.project import get_project_settings
 
-from scrapy.utils.log import configure_logging
-from myproject.myproject.spiders.myspider import ContentExtractorSpider
+from myproject.myproject.spiders.content_extractor import ContentExtractorSpider
 from myproject.myproject.spiders.subdirectory_spider import SubdirectorySpider
 
 load_dotenv()
@@ -27,6 +29,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 class ChatMessage(BaseModel):
     role: str
     content: str
@@ -37,6 +42,9 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     response: str
+
+class ContentExtractionRequest(BaseModel):
+    customer_id: str
 
 @app.get("/")
 async def root():
@@ -91,85 +99,104 @@ async def finish_documents(customer_id: str = Body(...)):
         
    
         shutil.rmtree(temp_customer_dir)
-        await update_dataset(customer_id, final_customer_dir)     
+        update_dataset(customer_id, final_customer_dir)     
         return JSONResponse(content={
             "message": f"Documents finalized and dataset updated for customer {customer_id}"
         }, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/update_dataset")
-def update_dataset(customer_id: str, new_directory: str):
+def _update_dataset(customer_id: str, new_directory: str):
     try:
+        os.makedirs(new_directory, exist_ok=True)
         print(f"Updating dataset for customer_id: {customer_id}, new_directory: {new_directory}")
         rag_manager.update_customer_dataset(customer_id, new_directory)
         print(f"Dataset updated successfully for customer {customer_id}")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-        
-@app.post("/run_subdirectory_spider")
-async def run_subdirectory_spider(user_url: str, customer_id: str):
+        raise Exception(f"Failed to update dataset: {str(e)}")
+
+@app.post("/update_dataset")
+def update_dataset(customer_id: str):
     try:
-
-        subdir_output_file = f"output_customer{customer_id}.json"
-        subdir_process = CrawlerProcess(get_project_settings())
-        subdir_process.crawl(SubdirectorySpider, start_urls=[user_url])
-        subdir_process.start()
-
-        
-        with open(subdir_output_file, 'w') as f:
-            subdirectory_urls = json.load(f)
-
-        return {"message": "Subdirectory spider completed successfully", 
-                "output_file": subdir_output_file,
-                "url_count": len(subdirectory_urls)}
-
+        new_directory = f"Dataset_customer{customer_id}"
+        _update_dataset(customer_id, new_directory)
+        return JSONResponse(content={
+            "message": f"Dataset updated successfully for customer {customer_id}"
+        }, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-    
 
-@app.post("/run_content_extraction")
-async def run_content_extraction(customer_id: str):
+@app.post("/run_subdirectory_spider")
+async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = Body(...)):
     try:
-       
         subdir_output_file = f"output_customer{customer_id}.json"
+        # process = CrawlerProcess(settings={
+        #     'FEED_FORMAT': 'json',
+        #     'FEED_URI': f"output_customer{customer_id}.json",
+        #     'FEED_EXPORT_ENCODING': 'utf-8',
+        # })
+        # process.crawl(SubdirectorySpider, start_url=user_url)
+        # process.start()
+
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
+            
+        formatted_urls = [entry["url"] for entry in subdirectory_urls]
+        with open(subdir_output_file, 'w', encoding='utf-8') as f:
+            json.dump(formatted_urls, f, ensure_ascii=False, indent=4)
+        customer_dir = f"Dataset_customer{customer_id}"
+        os.makedirs(customer_dir, exist_ok=True)
 
-        
-        content_output_file = f"content_customer{customer_id}.json"
-        content_process = CrawlerProcess(get_project_settings())
-        content_process.crawl(ContentExtractorSpider, urls=subdirectory_urls)
-        content_process.start()
+        destination_path = os.path.join(customer_dir, subdir_output_file)
+        shutil.copy(subdir_output_file, destination_path)
 
-        
+        return {
+            "message": "Subdirectory spider completed successfully",
+            "output_file": subdir_output_file,
+            "url_count": len(subdirectory_urls)
+        }
+    except Exception as e:
+        logger.error(f"An error occurred: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/run_content_extraction")
+async def run_content_extraction(customer_id: str = Body(...)):
+    try:
+        urls_file =  f"output_customer{customer_id}.json"
+        content_output_file =  f"content_customer{customer_id}.json"
+
+        if not os.path.exists(urls_file):
+            raise HTTPException(
+                status_code=404, 
+                detail=f"URLs file not found for customer {customer_id}. Please run subdirectory spider first."
+            )
+        process = CrawlerProcess(settings={
+            'FEED_FORMAT': 'json',
+            'FEED_URI': f"content_customer{customer_id}.json",
+            'FEED_EXPORT_ENCODING': 'utf-8',
+        })
+        process.crawl(ContentExtractorSpider, urls_file=urls_file, output_file=content_output_file)
+        process.start()
+
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
             scraped_data = json.load(json_file)
 
-        
-        text_content = ""
-        for item in scraped_data:
-            text_content += f"URL: {item['url']}\n{item['content']}\n\n"
-
-       
         customer_dir = f"Dataset_customer{customer_id}"
         os.makedirs(customer_dir, exist_ok=True)
-        text_file_path = os.path.join(customer_dir, f"scraped_content_{customer_id}.txt")
-        with open(text_file_path, 'w', encoding='utf-8') as text_file:
-            text_file.write(text_content)
 
-       
-        new_directory = os.path.dirname(text_file_path)
-        await update_dataset(customer_id, new_directory)
+        destination_path = os.path.join(customer_dir, content_output_file)
+        shutil.move(content_output_file, destination_path)
 
-        return {"message": "Content extraction completed successfully", 
-                "output_file": text_file_path,
-                "extracted_url_count": len(scraped_data)}
+        _update_dataset(customer_id, customer_dir)
 
+        return {
+            "message": "Content extraction completed successfully",
+            "output_file": content_output_file,
+            "extracted_url_count": len(scraped_data)
+        }
     except Exception as e:
+        logger.error(f"An error occurred: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
-
-
 
 @app.post("/add_text_to_dataset")
 async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Body(...)):
@@ -183,7 +210,7 @@ async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Bod
         with open(text_file_path, 'w', encoding='utf-8') as text_file:
             text_file.write(user_text)
 
-        await update_dataset(customer_id, customer_dir)
+        update_dataset(customer_id, customer_dir)
 
         return JSONResponse(content={
             "message": f"Text added successfully to dataset for customer {customer_id}",
@@ -219,8 +246,6 @@ def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str
         }, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-
 
 if __name__ == "__main__":
     import uvicorn

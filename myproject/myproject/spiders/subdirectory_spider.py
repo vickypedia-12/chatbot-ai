@@ -4,23 +4,29 @@ from urllib.parse import urlparse, urljoin
 
 class SubdirectorySpider(scrapy.Spider):
     name = "subdir_spider"
-
     custom_settings = {
         'DOWNLOAD_DELAY': 1,
         'DEPTH_LIMIT': 5,
         'ROBOTSTXT_OBEY': False,
-        'USER_AGENT': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+        'USER_AGENT': (
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+            'AppleWebKit/537.36 (KHTML, like Gecko) '
+            'Chrome/91.0.4472.124 Safari/537.36'
+        ),
         'RETRY_TIMES': 3,
-        'FEED_FORMAT': 'json',
-        'FEED_EXPORT_ENCODING': 'utf-8',
+        'FEEDS': {
+            '%(output_file)s': {
+                'format': 'json',
+                'encoding': 'utf-8',
+                'overwrite': True,
+            },
+        },
     }
 
-    def __init__(self, start_url=None, output_file=None, *args, **kwargs):
+    def __init__(self, start_url=None, *args, **kwargs):
         super(SubdirectorySpider, self).__init__(*args, **kwargs)
         self.start_urls = [start_url]
-        self.output_file = output_file
         self.visited_urls = set()
-        self.valid_urls = []
 
     def parse(self, response):
         try:
@@ -32,7 +38,6 @@ class SubdirectorySpider(scrapy.Spider):
                 if self.should_follow_url(response.url):
                     if response.url not in self.visited_urls:
                         self.visited_urls.add(response.url)
-                        self.valid_urls.append(response.url)
                         yield {'url': response.url}
                 
                 for link in links:
@@ -85,4 +90,4 @@ class SubdirectorySpider(scrapy.Spider):
 
     def closed(self, reason):
         self.logger.info(f"Spider closed: {reason}")
-        self.logger.info(f"Total valid URLs found: {len(self.valid_urls)}")
+        self.logger.info(f"Total valid URLs found: {len(self.visited_urls)}")

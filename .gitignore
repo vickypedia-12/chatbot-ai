@@ -6,6 +6,7 @@ chroma_db_customer1
 chroma_db_customer2
 chroma_db_customer7
 chroma_db_customer3
+chroma_db_customer11
 __pycache__
 label_less_chroma_db_customer1
 label_less_chroma_db_customer2
@@ -13,3 +14,5 @@ Dataset_customer1
 Dataset_customer2
 Dataset_customer3
 Dataset_customer7
+Dataset_customer11
+Dataset_customer19

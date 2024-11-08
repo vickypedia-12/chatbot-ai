@@ -175,13 +175,20 @@ class CustomerRAG:
                 loader = loaders[file_extension](file_path)
                 new_documents.extend(loader.load())
             elif file_extension == ".json":
-                # Handle JSON files (e.g., FAQ files)
                 with open(file_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                    for question, answer in data.items():
-                        content = f"Question: {question}\nAnswer: {answer}"
-                        doc = Document(page_content=content, metadata={"source": file_path})
-                        new_documents.append(doc)
+                    if isinstance(data, dict):
+                        for question, answer in data.items():
+                            content = f"Question: {question}\nAnswer: {answer}"
+                            doc = Document(page_content=content, metadata={"source": file_path})
+                            new_documents.append(doc)
+                    elif isinstance(data, list):
+                        for item in data:
+                            if isinstance(item, dict):
+                                for question, answer in item.items():
+                                    content = f"Question: {question}\nAnswer: {answer}"
+                                    doc = Document(page_content=content, metadata={"source": file_path})
+                                    new_documents.append(doc)
             else:
                 print(f"Unsupported file type: {file_extension} for file {file}")
 
