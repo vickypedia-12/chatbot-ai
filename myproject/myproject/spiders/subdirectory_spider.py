@@ -23,10 +23,20 @@ class SubdirectorySpider(scrapy.Spider):
         },
     }
 
-    def __init__(self, start_url=None, *args, **kwargs):
+    def __init__(self, start_url, output_file, *args, **kwargs):
         super(SubdirectorySpider, self).__init__(*args, **kwargs)
         self.start_urls = [start_url]
         self.visited_urls = set()
+
+        self.custom_settings = {
+            'FEEDS': {
+                output_file: {
+                    'format': 'json',
+                    'encoding': 'utf8',
+                },
+            },
+            'LOG_LEVEL': 'INFO',
+        }
 
     def parse(self, response):
         try:

@@ -12,18 +12,28 @@ class ContentExtractorSpider(scrapy.Spider):
         'DUPEFILTER_CLASS': 'scrapy.dupefilters.BaseDupeFilter',
     }
 
-    def __init__(self, urls_file: str, *args, **kwargs):
+    def __init__(self, urls_file,output_file, *args, **kwargs):
         super(ContentExtractorSpider, self).__init__(*args, **kwargs)
         with open(urls_file, 'r') as f:
-            data = json.load(f)
-            # Check if data is a list of dicts with 'url' key
+            data = json.load(f)    
             if isinstance(data, list) and all('url' in item for item in data):
                 self.start_urls = [item['url'] for item in data]
-            # If data is a list of URLs (strings)
             elif isinstance(data, list) and all(isinstance(item, str) for item in data):
                 self.start_urls = data
             else:
                 raise ValueError("urls_file must contain a list of URLs or a list of dictionaries with 'url' keys")
+            
+        self.custom_settings = {
+            'FEEDS': {
+                output_file: {
+                    'format': 'json',
+                    'encoding': 'utf8',
+                },
+            },
+            'LOG_LEVEL': 'INFO',  
+        }
+
+
 
     def start_requests(self):
         for url in self.start_urls:

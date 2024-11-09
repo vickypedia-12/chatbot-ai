@@ -63,7 +63,7 @@ class CustomerRAG:
         self.embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001", google_api_key=os.environ["GOOGLE_API_KEY2"])
         self.vectorstore = None
         self.batch_size = 7
-        self.delay = 45
+        self.delay = 38
         self.rate_limiter = RateLimiter(max_requests_per_minute=10, max_tokens_per_minute=10000)
 
     def get_retriever(self):
@@ -238,6 +238,7 @@ model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOO
 
 template = """
 You are a helpful and informative chatbot that answers questions using text from the reference passage included below. 
+Dont mention anything about the passage in your response. you have to answer from the passage but no response from your side should mention passage thing
 Respond in a complete sentence and make sure that your response is easy to understand for everyone, elaborate more from your side. 
 Maintain a friendly and conversational tone. If the passage is irrelevant, feel free to ignore it, please make sure you are right about the information you are providing from the data, and process the complete information before answering the question.
 

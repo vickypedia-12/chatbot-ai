@@ -7,17 +7,17 @@ from retriever import generate_response, rag_manager
 import os
 import shutil
 import logging
-
+from twisted.internet import reactor, defer
 from dotenv import load_dotenv
 import uvicorn
 import asyncio
 import json
-from scrapy.crawler import CrawlerProcess
+from scrapy.crawler import CrawlerProcess, CrawlerRunner
 from scrapy.utils.project import get_project_settings
-
+from scrapy.utils.log import configure_logging
 from myproject.myproject.spiders.content_extractor import ContentExtractorSpider
 from myproject.myproject.spiders.subdirectory_spider import SubdirectorySpider
-
+from twisted.internet import asyncioreactor
 load_dotenv()
 app = FastAPI()
 
@@ -29,6 +29,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# asyncioreactor.install()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -126,17 +127,27 @@ def update_dataset(customer_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+settings = get_project_settings()
+configure_logging()
+runner = CrawlerRunner(settings)
+
 @app.post("/run_subdirectory_spider")
 async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = Body(...)):
+    subdir_output_file = f"output_customer{customer_id}.json"
+    custom_settings = {
+        'FEEDS': {
+            subdir_output_file: {
+                'format': 'json',
+                'encoding': 'utf8',
+            },
+        },
+    }
     try:
-        subdir_output_file = f"output_customer{customer_id}.json"
-        process = CrawlerProcess(settings={
-            'FEED_FORMAT': 'json',
-            'FEED_URI': f"output_customer{customer_id}.json",
-            'FEED_EXPORT_ENCODING': 'utf-8',
-        })
-        process.crawl(SubdirectorySpider, start_url=user_url)
-        process.start()
+        await runner.crawl(
+            SubdirectorySpider,
+            start_url=user_url,
+            custom_settings=custom_settings
+        )
 
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
@@ -161,22 +172,28 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
 
 @app.post("/run_content_extraction")
 async def run_content_extraction(customer_id: str = Body(...)):
-    try:
-        urls_file =  f"output_customer{customer_id}.json"
-        content_output_file =  f"content_customer{customer_id}.json"
-
-        if not os.path.exists(urls_file):
-            raise HTTPException(
-                status_code=404, 
-                detail=f"URLs file not found for customer {customer_id}. Please run subdirectory spider first."
-            )
-        process = CrawlerProcess(settings={
-            'FEED_FORMAT': 'json',
-            'FEED_URI': f"content_customer{customer_id}.json",
-            'FEED_EXPORT_ENCODING': 'utf-8',
-        })
-        process.crawl(ContentExtractorSpider, urls_file=urls_file)
-        process.start()
+    
+    urls_file =  f"output_customer{customer_id}.json"
+    content_output_file =  f"content_customer{customer_id}.json"
+    custom_settings = {
+        'FEEDS': {
+            content_output_file: {
+                'format': 'json',
+                'encoding': 'utf8',
+            },
+        },
+    }
+    if not os.path.exists(urls_file):
+        raise HTTPException(
+            status_code=404, 
+            detail=f"URLs file not found for customer {customer_id}. Please run subdirectory spider first."
+        )
+    try: 
+        await runner.crawl(
+            ContentExtractorSpider,
+            urls_file=urls_file,
+            custom_settings=custom_settings
+        )
 
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
             scraped_data = json.load(json_file)
