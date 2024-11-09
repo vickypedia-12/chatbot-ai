@@ -130,13 +130,13 @@ def update_dataset(customer_id: str):
 async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = Body(...)):
     try:
         subdir_output_file = f"output_customer{customer_id}.json"
-        # process = CrawlerProcess(settings={
-        #     'FEED_FORMAT': 'json',
-        #     'FEED_URI': f"output_customer{customer_id}.json",
-        #     'FEED_EXPORT_ENCODING': 'utf-8',
-        # })
-        # process.crawl(SubdirectorySpider, start_url=user_url)
-        # process.start()
+        process = CrawlerProcess(settings={
+            'FEED_FORMAT': 'json',
+            'FEED_URI': f"output_customer{customer_id}.json",
+            'FEED_EXPORT_ENCODING': 'utf-8',
+        })
+        process.crawl(SubdirectorySpider, start_url=user_url)
+        process.start()
 
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
@@ -175,7 +175,7 @@ async def run_content_extraction(customer_id: str = Body(...)):
             'FEED_URI': f"content_customer{customer_id}.json",
             'FEED_EXPORT_ENCODING': 'utf-8',
         })
-        process.crawl(ContentExtractorSpider, urls_file=urls_file, output_file=content_output_file)
+        process.crawl(ContentExtractorSpider, urls_file=urls_file)
         process.start()
 
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
@@ -210,7 +210,7 @@ async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Bod
         with open(text_file_path, 'w', encoding='utf-8') as text_file:
             text_file.write(user_text)
 
-        update_dataset(customer_id, customer_dir)
+        _update_dataset(customer_id, customer_dir)
 
         return JSONResponse(content={
             "message": f"Text added successfully to dataset for customer {customer_id}",
