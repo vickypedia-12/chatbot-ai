@@ -1,3 +1,17 @@
+# import sys
+
+# if 'twisted.internet.reactor' in sys.modules:
+#     msg = (
+#         "twisted.internet.reactor already installed. "
+#         "Ensure 'AsyncioSelectorReactor' is installed before importing any Twisted or Scrapy modules."
+#     )
+#     raise Exception(msg)
+
+# # Remove asyncioreactor imports
+# # from twisted.internet import asyncioreactor
+# # asyncioreactor.install()
+
+
 from fastapi import FastAPI, HTTPException, Body, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -7,17 +21,13 @@ from retriever import generate_response, rag_manager
 import os
 import shutil
 import logging
-from twisted.internet import reactor, defer
 from dotenv import load_dotenv
 import uvicorn
 import asyncio
 import json
-from scrapy.crawler import CrawlerProcess, CrawlerRunner
-from scrapy.utils.project import get_project_settings
-from scrapy.utils.log import configure_logging
 from myproject.myproject.spiders.content_extractor import ContentExtractorSpider
 from myproject.myproject.spiders.subdirectory_spider import SubdirectorySpider
-from twisted.internet import asyncioreactor
+import subprocess
 load_dotenv()
 app = FastAPI()
 
@@ -127,34 +137,40 @@ def update_dataset(customer_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-settings = get_project_settings()
-configure_logging()
-runner = CrawlerRunner(settings)
-
 @app.post("/run_subdirectory_spider")
 async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = Body(...)):
     subdir_output_file = f"output_customer{customer_id}.json"
-    custom_settings = {
-        'FEEDS': {
-            subdir_output_file: {
-                'format': 'json',
-                'encoding': 'utf8',
-            },
-        },
-    }
-    try:
-        await runner.crawl(
-            SubdirectorySpider,
-            start_url=user_url,
-            custom_settings=custom_settings
-        )
+    # with open(subdir_output_file, 'w') as f:
+    #     pass
 
+    try:
+
+        # Run the spider in a subprocess with the correct working directory
+        subprocess.call([
+            'scrapy', 'crawl', 'subdir_spider',
+            '-a', f'start_url={user_url}',
+            '-o', f'{subdir_output_file}'
+        ], cwd=r'myproject')
+
+        source_path = os.path.join("myproject", f"{subdir_output_file}")
+        destination_path = os.path.join(os.path.dirname(__file__), f"{subdir_output_file}")
+
+        shutil.copy(source_path, destination_path)
+
+        # if not os.path.exists(subdir_output_file):
+        #     raise HTTPException(
+        #         status_code=500,
+        #         detail=f"Output file {subdir_output_file} not found."
+        #     )
+        
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
             
         formatted_urls = [entry["url"] for entry in subdirectory_urls]
+
         with open(subdir_output_file, 'w', encoding='utf-8') as f:
             json.dump(formatted_urls, f, ensure_ascii=False, indent=4)
+
         customer_dir = f"Dataset_customer{customer_id}"
         os.makedirs(customer_dir, exist_ok=True)
 
@@ -175,25 +191,30 @@ async def run_content_extraction(customer_id: str = Body(...)):
     
     urls_file =  f"output_customer{customer_id}.json"
     content_output_file =  f"content_customer{customer_id}.json"
-    custom_settings = {
-        'FEEDS': {
-            content_output_file: {
-                'format': 'json',
-                'encoding': 'utf8',
-            },
-        },
-    }
-    if not os.path.exists(urls_file):
-        raise HTTPException(
-            status_code=404, 
-            detail=f"URLs file not found for customer {customer_id}. Please run subdirectory spider first."
-        )
+    with open(content_output_file, 'w') as f:
+        pass
     try: 
-        await runner.crawl(
-            ContentExtractorSpider,
-            urls_file=urls_file,
-            custom_settings=custom_settings
-        )
+        if not os.path.exists(urls_file):
+            raise HTTPException(
+                status_code=404, 
+                detail=f"URLs file not found for customer {customer_id}. Please run subdirectory spider first."
+            )
+
+        # Run the spider in a subprocess with the correct working directory
+        subprocess.call([
+            'scrapy', 'crawl', 'content_extractor',
+            '-a', f'url_file={urls_file}',
+            '-o', f'{content_output_file}'
+        ], cwd=r'myproject')
+        source_path2 = os.path.join("myproject", f"{urls_file}")
+        
+        if os.path.exists(source_path2):
+            os.remove(source_path2)
+
+        source_path = os.path.join("myproject", f"{content_output_file}")
+        destination_path = os.path.join(os.path.dirname(__file__), f"{content_output_file}")
+
+        shutil.move(source_path, destination_path)
 
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
             scraped_data = json.load(json_file)

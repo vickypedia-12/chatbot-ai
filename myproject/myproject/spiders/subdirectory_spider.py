@@ -14,29 +14,13 @@ class SubdirectorySpider(scrapy.Spider):
             'Chrome/91.0.4472.124 Safari/537.36'
         ),
         'RETRY_TIMES': 3,
-        'FEEDS': {
-            '%(output_file)s': {
-                'format': 'json',
-                'encoding': 'utf-8',
-                'overwrite': True,
-            },
-        },
     }
 
-    def __init__(self, start_url, output_file, *args, **kwargs):
+    # def __init__(self, start_url, output_file, *args, **kwargs):
+    def __init__(self, start_url, *args, **kwargs):
         super(SubdirectorySpider, self).__init__(*args, **kwargs)
         self.start_urls = [start_url]
         self.visited_urls = set()
-
-        self.custom_settings = {
-            'FEEDS': {
-                output_file: {
-                    'format': 'json',
-                    'encoding': 'utf8',
-                },
-            },
-            'LOG_LEVEL': 'INFO',
-        }
 
     def parse(self, response):
         try:
