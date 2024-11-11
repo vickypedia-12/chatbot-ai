@@ -32,7 +32,7 @@ class ContentExtractorSpider(scrapy.Spider):
 
     def parse(self, response):
         text_content = []
-        selectors = ['p', 'div', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'li', 'th', 'td']
+        selectors = ['p','a', 'div', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'li', 'th', 'td']
         for selector in selectors:
             elements = response.css(f'{selector}::text').getall()
             text_content.extend([text.strip() for text in elements if text.strip()])

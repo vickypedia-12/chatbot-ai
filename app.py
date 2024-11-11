@@ -156,12 +156,6 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
         destination_path = os.path.join(os.path.dirname(__file__), f"{subdir_output_file}")
 
         shutil.copy(source_path, destination_path)
-
-        # if not os.path.exists(subdir_output_file):
-        #     raise HTTPException(
-        #         status_code=500,
-        #         detail=f"Output file {subdir_output_file} not found."
-        #     )
         
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
@@ -218,6 +212,26 @@ async def run_content_extraction(customer_id: str = Body(...)):
 
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
             scraped_data = json.load(json_file)
+
+        sanitized_data = []
+        for entry in scraped_data:
+            if isinstance(entry, dict):
+                sanitized_entry = {}
+                for key, value in entry.items():
+                    if isinstance(value, str):
+                        sanitized_value = value.replace('\t', ' ').replace('\n', ' ').strip()
+                        sanitized_entry[key] = sanitized_value
+                    else:
+                        sanitized_entry[key] = value
+                sanitized_data.append(sanitized_entry)
+            elif isinstance(entry, str):
+                sanitized_entry = entry.replace('\t', ' ').replace('\n', ' ').strip()
+                sanitized_data.append(sanitized_entry)
+            else:
+                sanitized_data.append(entry)
+
+        with open(destination_path, 'w', encoding='utf-8') as json_file:
+            json.dump(sanitized_data, json_file, ensure_ascii=False, indent=4)
 
         customer_dir = f"Dataset_customer{customer_id}"
         os.makedirs(customer_dir, exist_ok=True)

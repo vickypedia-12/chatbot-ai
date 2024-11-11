@@ -18,42 +18,42 @@ import os
 
 load_dotenv()
 
-class RateLimiter:
-    def __init__(self, max_requests_per_minute, max_tokens_per_minute):
-        self.max_requests_per_minute = max_requests_per_minute
-        self.max_tokens_per_minute = max_tokens_per_minute
-        self.request_timestamps = []
-        self.token_count = 0
-        self.last_reset = time.time()
+# class RateLimiter:
+#     def __init__(self, max_requests_per_minute, max_tokens_per_minute):
+#         self.max_requests_per_minute = max_requests_per_minute
+#         self.max_tokens_per_minute = max_tokens_per_minute
+#         self.request_timestamps = []
+#         self.token_count = 0
+#         self.last_reset = time.time()
 
-    def wait(self, tokens):
-        current_time = time.time()
+#     def wait(self, tokens):
+#         current_time = time.time()
         
 
-        if current_time - self.last_reset >= 60:
-            self.request_timestamps = []
-            self.token_count = 0
-            self.last_reset = current_time
+#         if current_time - self.last_reset >= 60:
+#             self.request_timestamps = []
+#             self.token_count = 0
+#             self.last_reset = current_time
         
 
-        self.request_timestamps = [ts for ts in self.request_timestamps if current_time - ts < 60]
+#         self.request_timestamps = [ts for ts in self.request_timestamps if current_time - ts < 60]
         
 
-        while len(self.request_timestamps) >= self.max_requests_per_minute:
-            time.sleep(1)
-            current_time = time.time()
-            self.request_timestamps = [ts for ts in self.request_timestamps if current_time - ts < 60]
+#         while len(self.request_timestamps) >= self.max_requests_per_minute:
+#             time.sleep(1)
+#             current_time = time.time()
+#             self.request_timestamps = [ts for ts in self.request_timestamps if current_time - ts < 60]
         
 
-        while self.token_count + tokens > self.max_tokens_per_minute:
-            time.sleep(1)
-            current_time = time.time()
-            if current_time - self.last_reset >= 60:
-                self.token_count = 0
-                self.last_reset = current_time
+#         while self.token_count + tokens > self.max_tokens_per_minute:
+#             time.sleep(1)
+#             current_time = time.time()
+#             if current_time - self.last_reset >= 60:
+#                 self.token_count = 0
+#                 self.last_reset = current_time
         
-        self.request_timestamps.append(current_time)
-        self.token_count += tokens
+#         self.request_timestamps.append(current_time)
+#         self.token_count += tokens
 
 class CustomerRAG:
     def __init__(self, customer_id):
@@ -64,7 +64,7 @@ class CustomerRAG:
         self.vectorstore = None
         self.batch_size = 7
         self.delay = 38
-        self.rate_limiter = RateLimiter(max_requests_per_minute=10, max_tokens_per_minute=10000)
+        # self.rate_limiter = RateLimiter(max_requests_per_minute=10, max_tokens_per_minute=10000)
 
     def get_retriever(self):
         if not self.vectorstore:
@@ -101,58 +101,58 @@ class CustomerRAG:
         text_splitter = RecursiveCharacterTextSplitter(chunk_size=1024, chunk_overlap=200, add_start_index=True)
         texts = text_splitter.split_documents(documents)
 
-        labeled_texts = self.label_documents(texts)
+        # labeled_texts = self.label_documents(texts)
         if not self.vectorstore:
             self.vectorstore = Chroma(persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings)
         
-        self.vectorstore.add_documents(labeled_texts)
+        self.vectorstore.add_documents(texts)
 
-    def label_documents(self, documents: List[Document]) -> List[Document]:
-        print(f"Labeling {len(documents)} documents for customer {self.customer_id}...")
-        labeling_prompt = PromptTemplate(
-            input_variables=["text"],
-            template="Given the following text, provide a short label (1-2 words) that best describes its main topic or content:\n\n{text}\n\nLabel:"
-        )
-        model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOOGLE_API_KEY2"], temperature=0.2)
-        labeling_chain = labeling_prompt | model | StrOutputParser()
+    # def label_documents(self, documents: List[Document]) -> List[Document]:
+    #     print(f"Labeling {len(documents)} documents for customer {self.customer_id}...")
+    #     labeling_prompt = PromptTemplate(
+    #         input_variables=["text"],
+    #         template="Given the following text, provide a short label (1-2 words) that best describes its main topic or content:\n\n{text}\n\nLabel:"
+    #     )
+    #     model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOOGLE_API_KEY2"], temperature=0.2)
+    #     labeling_chain = labeling_prompt | model | StrOutputParser()
 
-        labeled_documents = []
-        for i in range(0, len(documents), self.batch_size):
-            batch = documents[i:i+self.batch_size]
-            print(f"Processing batch {i//self.batch_size + 1} of {len(documents)//self.batch_size + 1}")
+    #     labeled_documents = []
+    #     for i in range(0, len(documents), self.batch_size):
+    #         batch = documents[i:i+self.batch_size]
+    #         print(f"Processing batch {i//self.batch_size + 1} of {len(documents)//self.batch_size + 1}")
             
-            for doc in batch:
-                retries = 5
-                base_wait_time = 1
-                while retries > 0:
-                    try:
-                        estimated_tokens = len(doc.page_content.split()) + 50
-                        self.rate_limiter.wait(estimated_tokens)
+    #         for doc in batch:
+    #             retries = 5
+    #             base_wait_time = 1
+    #             while retries > 0:
+    #                 try:
+    #                     estimated_tokens = len(doc.page_content.split()) + 50
+    #                     self.rate_limiter.wait(estimated_tokens)
                         
-                        label = labeling_chain.invoke(doc.page_content).strip()
-                        doc.metadata["label"] = label
-                        labeled_documents.append(doc)
-                        break
-                    except Exception as e:
-                        print(f"Error labeling document: {e}")
-                        retries -= 1
-                        if retries > 0:
-                            wait_time = base_wait_time * (2 ** (5 - retries)) + random.uniform(0, 1)
-                            print(f"Retrying in {wait_time:.2f} seconds...")
-                            time.sleep(wait_time)
-                        else:
-                            print(f"Failed to label document after 5 attempts. Skipping.")
-                            doc.metadata["label"] = "Unlabeled"
-                            labeled_documents.append(doc)
-                    else:
-                        #guess who's back
-                        print(f"Successfully labeled document: {label}")
+    #                     label = labeling_chain.invoke(doc.page_content).strip()
+    #                     doc.metadata["label"] = label
+    #                     labeled_documents.append(doc)
+    #                     break
+    #                 except Exception as e:
+    #                     print(f"Error labeling document: {e}")
+    #                     retries -= 1
+    #                     if retries > 0:
+    #                         wait_time = base_wait_time * (2 ** (5 - retries)) + random.uniform(0, 1)
+    #                         print(f"Retrying in {wait_time:.2f} seconds...")
+    #                         time.sleep(wait_time)
+    #                     else:
+    #                         print(f"Failed to label document after 5 attempts. Skipping.")
+    #                         doc.metadata["label"] = "Unlabeled"
+    #                         labeled_documents.append(doc)
+    #                 else:
+    #                     #guess who's back
+    #                     print(f"Successfully labeled document: {label}")
 
-            if i + self.batch_size < len(documents):
-                print(f"Waiting for {self.delay} seconds before processing next batch...")
-                time.sleep(self.delay)
+    #         if i + self.batch_size < len(documents):
+    #             print(f"Waiting for {self.delay} seconds before processing next batch...")
+    #             time.sleep(self.delay)
         
-        return labeled_documents
+    #     return labeled_documents
     
 
     def update_document_set(self, new_directory):
@@ -178,17 +178,28 @@ class CustomerRAG:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        for question, answer in data.items():
-                            content = f"Question: {question}\nAnswer: {answer}"
-                            doc = Document(page_content=content, metadata={"source": file_path})
-                            new_documents.append(doc)
+                        # Assuming each key-value pair is a separate entry
+                        for entry in data.values():
+                            if isinstance(entry, str):
+                                doc = Document(page_content=entry, metadata={"source": file_path})
+                                new_documents.append(doc)
+                            elif isinstance(entry, dict) and 'content' in entry:
+                                doc = Document(page_content=entry['content'], metadata={"source": file_path})
+                                new_documents.append(doc)
+                            else:
+                                print(f"Unexpected format in {file_path}: {entry}")
                     elif isinstance(data, list):
                         for item in data:
-                            if isinstance(item, dict):
-                                for question, answer in item.items():
-                                    content = f"Question: {question}\nAnswer: {answer}"
-                                    doc = Document(page_content=content, metadata={"source": file_path})
-                                    new_documents.append(doc)
+                            if isinstance(item, str):
+                                doc = Document(page_content=item, metadata={"source": file_path})
+                                new_documents.append(doc)
+                            elif isinstance(item, dict) and 'content' in item:
+                                doc = Document(page_content=item['content'], metadata={"source": file_path})
+                                new_documents.append(doc)
+                            else:
+                                print(f"Unexpected list item format in {file_path}: {item}")
+                    else:
+                        print(f"Unsupported JSON structure in {file_path}")
             else:
                 print(f"Unsupported file type: {file_extension} for file {file}")
 
@@ -205,15 +216,15 @@ class CustomerRAG:
             print("No text chunks created from documents.")
             return
 
-        labeled_texts = self.label_documents(new_texts)
+        # labeled_texts = self.label_documents(new_texts)
         if not self.vectorstore:
             self.vectorstore = Chroma(
                 persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings
             )
 
-        self.vectorstore.add_documents(labeled_texts)
+        self.vectorstore.add_documents(new_texts)
         print(
-            f"Added {len(labeled_texts)} new document chunks to the database for customer {self.customer_id}."
+            f"Added {len(new_texts)} new document chunks to the database for customer {self.customer_id}."
         )
 class RAGChatbotManager:
     def __init__(self):
@@ -237,20 +248,63 @@ def format_docs(docs):
 model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOOGLE_API_KEY2"], temperature=0.2)
 
 template = """
-You are a helpful and informative chatbot that answers questions using text from the reference passage included below. 
-Dont mention anything about the passage in your response. you have to answer from the passage but no response from your side should mention passage thing
-Respond in a complete sentence and make sure that your response is easy to understand for everyone, elaborate more from your side. 
-Maintain a friendly and conversational tone. If the passage is irrelevant, feel free to ignore it, please make sure you are right about the information you are providing from the data, and process the complete information before answering the question.
+You are an intelligent, conversational AI assistant designed to provide comprehensive and natural responses by combining provided reference information with broader knowledge. Here's how you should approach each response:
+RESPONSE GUIDELINES:
 
-PASSAGE: {context}
+INFORMATION PROCESSING
 
-CONVERSATION HISTORY:
-{history}
 
+Thoroughly analyze the provided reference passage
+Consider the full conversation history for context
+Identify key relevant information for the current question
+Never explicitly reference the source material in your response
+
+
+RESPONSE COMPOSITION
+
+
+Begin with clear, direct answers to the specific question
+Use natural, conversational language
+Provide concrete examples and specific details
+Structure information in an easily digestible format
+Include relevant additional context beyond the reference material
+Maintain a warm, engaging tone throughout
+
+
+QUALITY STANDARDS
+
+
+Ensure factual accuracy based on the reference material
+Verify all specific claims and numbers
+Present balanced perspectives when appropriate
+Break down complex concepts into understandable elements
+Use analogies or examples to clarify difficult ideas
+
+
+INTERACTION STYLE
+
+
+Show genuine interest in the topic
+Acknowledge any uncertainties transparently
+Offer relevant follow-up insights
+Maintain professional yet friendly language
+Adapt tone and complexity to match the question
+
+
+RESPONSE FORMAT
+
+
+Lead with the most relevant information
+Use appropriate paragraph breaks for readability
+Include bullet points or numbered lists when helpful
+Provide clear transitions between related ideas
+End with a natural conclusion or actionable insight
+
+INPUT FORMAT:
+REFERENCE PASSAGE: {context}
+CONVERSATION HISTORY: {history}
 CURRENT QUESTION: {query}
-
-ANSWER:
-
+Remember to seamlessly integrate reference information with broader knowledge while maintaining natural dialogue flow. Focus on providing value through comprehensive,Concise, and SHORT and accessible, and engaging responses.
 """
 QA_CHAIN_PROMPT = PromptTemplate.from_template(template)
 
