@@ -140,8 +140,6 @@ def update_dataset(customer_id: str):
 @app.post("/run_subdirectory_spider")
 async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = Body(...)):
     subdir_output_file = f"output_customer{customer_id}.json"
-    # with open(subdir_output_file, 'w') as f:
-    #     pass
 
     try:    
         source_path = os.path.join("myproject", f"{subdir_output_file}")
@@ -178,9 +176,13 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
         destination_path = os.path.join(customer_dir, subdir_output_file)
         shutil.copy(subdir_output_file, destination_path)
 
+        with open(subdir_output_file, 'r') as f:
+            subdirectory_urls = json.load(f)
+
         return {
             "message": "Subdirectory spider completed successfully",
             "output_file": subdir_output_file,
+            "subdirectory_urls": subdirectory_urls,
             "url_count": len(subdirectory_urls)
         }
     except Exception as e:
