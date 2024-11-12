@@ -143,20 +143,27 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
     # with open(subdir_output_file, 'w') as f:
     #     pass
 
-    try:
+    try:    
+        source_path = os.path.join("myproject", f"{subdir_output_file}")
+        destination_path = os.path.join(os.path.dirname(__file__), f"{subdir_output_file}")
 
-        # Run the spider in a subprocess with the correct working directory
+        if os.path.exists(subdir_output_file):
+            os.remove(subdir_output_file)
+
+        if os.path.exists(source_path):
+            os.remove(source_path)
+
         subprocess.call([
             'scrapy', 'crawl', 'subdir_spider',
             '-a', f'start_url={user_url}',
             '-o', f'{subdir_output_file}'
         ], cwd=r'myproject')
-
-        source_path = os.path.join("myproject", f"{subdir_output_file}")
-        destination_path = os.path.join(os.path.dirname(__file__), f"{subdir_output_file}")
+        
+        if not os.path.exists(source_path):
+            raise Exception(f"Spider did not create the expected output file: {source_path}")
 
         shutil.copy(source_path, destination_path)
-        
+
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
             
@@ -200,14 +207,18 @@ async def run_content_extraction(customer_id: str = Body(...)):
             '-a', f'url_file={urls_file}',
             '-o', f'{content_output_file}'
         ], cwd=r'myproject')
-        source_path2 = os.path.join("myproject", f"{urls_file}")
+        # source_path2 = os.path.join("myproject", f"{urls_file}")
         
-        if os.path.exists(source_path2):
-            os.remove(source_path2)
+        # if os.path.exists(source_path2):
+        #     os.remove(source_path2)
 
         source_path = os.path.join("myproject", f"{content_output_file}")
         destination_path = os.path.join(os.path.dirname(__file__), f"{content_output_file}")
+        destination_path2 = os.path.join(os.path.dirname(__file__), f"{urls_file}")
 
+        if os.path.exists(destination_path2):
+            os.remove(destination_path2)
+            
         shutil.move(source_path, destination_path)
 
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
