@@ -15,7 +15,7 @@
 from fastapi import FastAPI, HTTPException, Body, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl
 from typing import List
 from retriever import generate_response, rag_manager
 import os
@@ -160,7 +160,7 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
         if not os.path.exists(source_path):
             raise Exception(f"Spider did not create the expected output file: {source_path}")
 
-        shutil.copy(source_path, destination_path)
+        shutil.move(source_path, destination_path)
 
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
@@ -173,11 +173,12 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
         customer_dir = f"Dataset_customer{customer_id}"
         os.makedirs(customer_dir, exist_ok=True)
 
-        destination_path = os.path.join(customer_dir, subdir_output_file)
-        shutil.copy(subdir_output_file, destination_path)
-
         with open(subdir_output_file, 'r') as f:
             subdirectory_urls = json.load(f)
+
+
+        destination_path = os.path.join(customer_dir, subdir_output_file)
+        shutil.move(subdir_output_file, destination_path)
 
         return {
             "message": "Subdirectory spider completed successfully",
@@ -190,37 +191,27 @@ async def run_subdirectory_spider(user_url: str = Body(...), customer_id: str = 
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/run_content_extraction")
-async def run_content_extraction(customer_id: str = Body(...)):
+async def run_content_extraction(customer_id: str = Body(...), urls: List[str] = Body(...)):
     
-    urls_file =  f"output_customer{customer_id}.json"
+    urlsList = urls
     content_output_file =  f"content_customer{customer_id}.json"
     with open(content_output_file, 'w') as f:
         pass
     try: 
-        if not os.path.exists(urls_file):
-            raise HTTPException(
-                status_code=404, 
-                detail=f"URLs file not found for customer {customer_id}. Please run subdirectory spider first."
-            )
 
-        # Run the spider in a subprocess with the correct working directory
         subprocess.call([
             'scrapy', 'crawl', 'content_extractor',
-            '-a', f'url_file={urls_file}',
+            '-a', f'urls={",".join(urlsList)}',
             '-o', f'{content_output_file}'
         ], cwd=r'myproject')
-        # source_path2 = os.path.join("myproject", f"{urls_file}")
+        # source_path2 = os.path.join("myproject", f"{urlsList}")
         
         # if os.path.exists(source_path2):
         #     os.remove(source_path2)
 
         source_path = os.path.join("myproject", f"{content_output_file}")
         destination_path = os.path.join(os.path.dirname(__file__), f"{content_output_file}")
-        destination_path2 = os.path.join(os.path.dirname(__file__), f"{urls_file}")
-
-        if os.path.exists(destination_path2):
-            os.remove(destination_path2)
-            
+                  
         shutil.move(source_path, destination_path)
 
         with open(content_output_file, 'r', encoding='utf-8') as json_file:
@@ -256,8 +247,6 @@ async def run_content_extraction(customer_id: str = Body(...)):
 
         return {
             "message": "Content extraction completed successfully",
-            "output_file": content_output_file,
-            "extracted_url_count": len(scraped_data)
         }
     except Exception as e:
         logger.error(f"An error occurred: {str(e)}")
