@@ -288,6 +288,7 @@ Break complex information into digestible points
 End with a clear takeaway
 Never reference source material directly
 Add context only when it significantly aids understanding
+If anything out of your scope comes up, politely respond with contact Information provided in the Reference Passage
 
 Focus on delivering maximum value through minimal, well-structured content. Each word should serve a clear purpose in advancing understanding.
 """
