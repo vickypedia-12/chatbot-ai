@@ -17,6 +17,7 @@ import random
 from langchain.prompts import PromptTemplate
 from dotenv import load_dotenv
 import os
+import tempfile
 
 load_dotenv()
 
@@ -24,27 +25,80 @@ class CustomerRAG:
     def __init__(self, customer_id):
         self.customer_id = customer_id
         self.chroma_persist_dir = f"chroma_db_customer{customer_id}"
-        self.dataset_dir = f"Dataset_customer{customer_id}"
         self.embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001", google_api_key=os.environ["GOOGLE_API_KEY2"])
         self.vectorstore = None
-        self.batch_size = 7
-        self.delay = 38
-        # self.rate_limiter = RateLimiter(max_requests_per_minute=10, max_tokens_per_minute=10000)
+        self.s3_bucket = os.environ['AWS_S3_BUCKET_NAME']
+        self.s3_client = boto3.client('s3')
+        self.initialize_vectorstore()
+
+    def initialize_vectorstore(self):
+        if not os.path.exists(self.chroma_persist_dir):
+            # print("loading vectorstore from S3")
+            self.load_vectorstore_from_s3()
+        if os.path.exists(self.chroma_persist_dir):
+            try:
+                self.vectorstore = Chroma(
+                    collection_name=f'customer_{self.customer_id}',
+                    embedding_function=self.embeddings,
+                    persist_directory=self.chroma_persist_dir
+                )
+            except Exception as e:
+                print(f"Failed to load vectorstore locally: {e}")
+                self.vectorstore = None
+        else:
+            print("Persist directory does not exist and failed to load from S3.")
+            self.vectorstore = None
+
+    def save_vectorstore_to_s3(self):
+        s3 = boto3.client('s3')
+        bucket_name = os.environ['AWS_S3_BUCKET_NAME']
+        prefix = f'chroma_db_customer{self.customer_id}/'
+        for root, _, files in os.walk(self.chroma_persist_dir):
+            for file in files:
+                local_path = os.path.join(root, file)
+                relative_path = os.path.relpath(local_path, self.chroma_persist_dir)
+                s3_key = prefix + relative_path.replace("\\", "/")
+                s3.upload_file(local_path, bucket_name, s3_key)
+
+    def load_vectorstore_from_s3(self):
+        prefix = f'chroma_db_customer{self.customer_id}/'
+        paginator = self.s3_client.get_paginator('list_objects_v2')
+        response_iterator = paginator.paginate(Bucket=self.s3_bucket, Prefix=prefix)
+
+        objects = []
+        for response in response_iterator:
+            if 'Contents' in response:
+                objects.extend(response['Contents'])
+
+        if not objects:
+            print("No vectorstore found in S3.")
+            self.vectorstore = None
+            return
+
+        for obj in objects:
+            key = obj['Key']
+            relative_path = os.path.relpath(key, prefix)
+            local_path = os.path.join(self.chroma_persist_dir, relative_path)
+ 
+            os.makedirs(os.path.dirname(local_path), exist_ok=True)
+            self.s3_client.download_file(self.s3_bucket, key, local_path)
+
+        self.vectorstore = Chroma(
+            embedding_function=self.embeddings,
+            persist_directory=self.chroma_persist_dir
+        )
 
     def get_retriever(self):
         if not self.vectorstore:
-            self.vectorstore = Chroma(persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings)
-            
-            if self.vectorstore._collection.count() == 0:
+            self.initialize_vectorstore()
+            # self.vectorstore = Chroma(persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings)
+            if self.vectorstore is None or self.vectorstore._collection.count() == 0:
                 self.load_documents()
-        
         if self.vectorstore._collection.count() == 0:
             raise ValueError("Vectorstore is empty. Please ensure documents are loaded properly.")
-        
         return self.vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 5})
 
     def load_documents(self):
-        
         loaders = {
             ".pdf": PyPDFLoader,
             ".txt": TextLoader,
@@ -56,10 +110,8 @@ class CustomerRAG:
             ".epub": UnstructuredEPubLoader,
         }
 
-        s3 = boto3.client('s3')
-        bucket_name = 'randome-name-for-s3-bucket'
-        prefix = f'Dataset_customer{self.customer_id}/' 
-        response = s3.list_objects_v2(Bucket=bucket_name, Prefix=prefix)
+        prefix = f'Dataset_customer{self.customer_id}/'
+        response = self.s3_client.list_objects_v2(Bucket=self.s3_bucket, Prefix=prefix)
 
         documents = []
         if 'Contents' in response:
@@ -67,22 +119,35 @@ class CustomerRAG:
                 key = obj['Key']
                 file_extension = os.path.splitext(key)[1].lower()
                 if file_extension in loaders:
-                    obj_body = s3.get_object(Bucket=bucket_name, Key=key)['Body'].read()
-                    file_like_object = BytesIO(obj_body)
-                    loader = loaders[file_extension](file_like_object)
-                    documents.extend(loader.load_and_split())
+                    obj_body = self.s3_client.get_object(Bucket=self.s3_bucket, Key=key)['Body'].read()
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=file_extension) as tmp_file:
+                        tmp_file.write(obj_body)
+                        tmp_file_path = tmp_file.name
+                    try:
+                        loader = loaders[file_extension](tmp_file_path)
+                        documents.extend(loader.load())
+                    finally:
+                        os.remove(tmp_file_path)
+
+        if not documents:
+            print("No documents found to load.")
+            return
 
         text_splitter = RecursiveCharacterTextSplitter(chunk_size=1024, chunk_overlap=200, add_start_index=True)
         texts = text_splitter.split_documents(documents)
 
-        # labeled_texts = self.label_documents(texts)
         if not self.vectorstore:
-            self.vectorstore = Chroma(persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings)
-        
+            self.vectorstore = Chroma(
+                collection_name=f'customer_{self.customer_id}',
+                embedding_function=self.embeddings,
+                persist_directory=self.chroma_persist_dir
+            )
+
         self.vectorstore.add_documents(texts)
+        self.save_vectorstore_to_s3()
 
 
-    def update_document_set(self, new_directory):
+    def update_document_set(self, new_prefix):
         loaders = {
             ".pdf": PyPDFLoader,
             ".txt": TextLoader,
@@ -94,44 +159,54 @@ class CustomerRAG:
             ".epub": UnstructuredEPubLoader,
         }
 
+        prefix = new_prefix
+        response = self.s3_client.list_objects_v2(Bucket=self.s3_bucket, Prefix=prefix)
         new_documents = []
-        for file in os.listdir(new_directory):
-            file_path = os.path.join(new_directory, file)
-            file_extension = os.path.splitext(file)[1].lower()
-            if file_extension in loaders:
-                loader = loaders[file_extension](file_path)
-                new_documents.extend(loader.load())
-            elif file_extension == ".json":
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
+
+        if 'Contents' in response:
+            for obj in response['Contents']:
+                key = obj['Key']
+                file_extension = os.path.splitext(key)[1].lower()
+                if file_extension in loaders:
+                    obj_body = self.s3_client.get_object(Bucket=self.s3_bucket, Key=key)['Body'].read()
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=file_extension) as tmp_file:
+                        tmp_file.write(obj_body)
+                        tmp_file_path = tmp_file.name
+                    try:
+                        loader = loaders[file_extension](tmp_file_path)
+                        new_documents.extend(loader.load())
+                    finally:
+                        os.remove(tmp_file_path)
+                elif file_extension == ".json":
+                    obj_body = self.s3_client.get_object(Bucket=self.s3_bucket, Key=key)['Body'].read()
+                    data = json.loads(obj_body.decode('utf-8'))
                     if isinstance(data, dict):
-                        # Assuming each key-value pair is a separate entry
                         for entry in data.values():
                             if isinstance(entry, str):
-                                doc = Document(page_content=entry, metadata={"source": file_path})
+                                doc = Document(page_content=entry, metadata={"source": key})
                                 new_documents.append(doc)
                             elif isinstance(entry, dict) and 'content' in entry:
-                                doc = Document(page_content=entry['content'], metadata={"source": file_path})
+                                doc = Document(page_content=entry['content'], metadata={"source": key})
                                 new_documents.append(doc)
                             else:
-                                print(f"Unexpected format in {file_path}: {entry}")
+                                print(f"Unexpected format in {key}: {entry}")
                     elif isinstance(data, list):
                         for item in data:
                             if isinstance(item, str):
-                                doc = Document(page_content=item, metadata={"source": file_path})
+                                doc = Document(page_content=item, metadata={"source": key})
                                 new_documents.append(doc)
                             elif isinstance(item, dict) and 'content' in item:
-                                doc = Document(page_content=item['content'], metadata={"source": file_path})
+                                doc = Document(page_content=item['content'], metadata={"source": key})
                                 new_documents.append(doc)
                             else:
-                                print(f"Unexpected list item format in {file_path}: {item}")
+                                print(f"Unexpected list item format in {key}: {item}")
                     else:
-                        print(f"Unsupported JSON structure in {file_path}")
-            else:
-                print(f"Unsupported file type: {file_extension} for file {file}")
+                        print(f"Unsupported JSON structure in {key}")
+                else:
+                    print(f"Unsupported file type: {file_extension} for file {key}")
 
         if not new_documents:
-            print(f"No new documents found in directory {new_directory}")
+            print(f"No new documents found in S3 prefix {prefix}")
             return
 
         text_splitter = RecursiveCharacterTextSplitter(
@@ -143,16 +218,20 @@ class CustomerRAG:
             print("No text chunks created from documents.")
             return
 
-        # labeled_texts = self.label_documents(new_texts)
         if not self.vectorstore:
             self.vectorstore = Chroma(
-                persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings
+                collection_name=f'customer_{self.customer_id}',
+                embedding_function=self.embeddings,
+                persist_directory=self.chroma_persist_dir
             )
 
         self.vectorstore.add_documents(new_texts)
+        self.save_vectorstore_to_s3()
         print(
             f"Added {len(new_texts)} new document chunks to the database for customer {self.customer_id}."
         )
+
+
 class RAGChatbotManager:
     def __init__(self):
         self.customer_rags = {}
@@ -172,7 +251,7 @@ rag_manager = RAGChatbotManager()
 def format_docs(docs):
     return "\n\n".join(doc.page_content for doc in docs)
 
-model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOOGLE_API_KEY2"], temperature=0.2)
+model = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=os.environ["GOOGLE_API_KEY2"], temperature=0.5)
 
 template = """
 You are an intelligent AI assistant focused on delivering precise, clear responses that combine reference information with essential context. Your responses should be concise yet complete.

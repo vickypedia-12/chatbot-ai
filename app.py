@@ -1,17 +1,4 @@
-# import sys
-
-# if 'twisted.internet.reactor' in sys.modules:
-#     msg = (
-#         "twisted.internet.reactor already installed. "
-#         "Ensure 'AsyncioSelectorReactor' is installed before importing any Twisted or Scrapy modules."
-#     )
-#     raise Exception(msg)
-
-# # Remove asyncioreactor imports
-# # from twisted.internet import asyncioreactor
-# # asyncioreactor.install()
-
-
+import boto3
 from fastapi import FastAPI, HTTPException, Body, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -21,6 +8,7 @@ from retriever import generate_response, rag_manager
 import os
 import shutil
 import logging
+import tempfile
 from dotenv import load_dotenv
 import uvicorn
 import asyncio
@@ -57,6 +45,9 @@ class ChatResponse(BaseModel):
 class ContentExtractionRequest(BaseModel):
     customer_id: str
 
+s3 = boto3.client('s3')
+bucket_name = os.environ['AWS_S3_BUCKET_NAME'] 
+
 @app.get("/")
 async def root():
     return {"message": "Welcome to the API"}
@@ -80,48 +71,66 @@ async def chat(request: ChatRequest):
 @app.post("/upload_document")
 async def upload_document(customer_id: str = Body(...), file: UploadFile = File(...)):
     try:
+        s3 = boto3.client('s3')
+        bucket_name = os.environ['AWS_S3_BUCKET_NAME'] 
+        key = f'Temp_Dataset_customer{customer_id}/{file.filename}'
 
-        temp_customer_dir = f"Temp_Dataset_customer{customer_id}"
-        os.makedirs(temp_customer_dir, exist_ok=True)
-
-        file_path = os.path.join(temp_customer_dir, file.filename)
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+        s3.upload_fileobj(file.file, bucket_name, key)
         
         return JSONResponse(content={
-            "message": f"File uploaded successfully to temporary directory for customer {customer_id}",
+            "message": f"File uploaded successfully {customer_id}",
             "file_name": file.filename
         }, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/finish_documents")
-async def finish_documents(customer_id: str = Body(...)):
+def finish_documents(customer_id: str = Body(...)):
     try:
-        temp_customer_dir = f"Temp_Dataset_customer{customer_id}"
-        final_customer_dir = f"Dataset_customer{customer_id}"
-        if not os.path.exists(temp_customer_dir):
+        
+        temp_prefix = f'Temp_Dataset_customer{customer_id}/'
+        final_prefix = f'Dataset_customer{customer_id}/'
+
+        response = s3.list_objects_v2(Bucket=bucket_name, Prefix=temp_prefix)
+        if 'Contents' not in response:
             raise HTTPException(status_code=400, detail=f"No temporary documents found for customer {customer_id}")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for obj in response['Contents']:
+                key = obj['Key']
+                file_name = key.split('/')[-1]
+                temp_file_path = os.path.join(temp_dir, file_name)
+
+                # Download the object to the temporary directory
+                s3.download_file(bucket_name, key, temp_file_path)
+
+                # Upload the file to the final prefix
+                new_key = key.replace(temp_prefix, final_prefix)
+                s3.upload_file(temp_file_path, bucket_name, new_key)
+
+                # Delete the temporary object
+                s3.delete_object(Bucket=bucket_name, Key=key)
+
         
-  
-        os.makedirs(final_customer_dir, exist_ok=True)
-        for filename in os.listdir(temp_customer_dir):
-            shutil.move(os.path.join(temp_customer_dir, filename), os.path.join(final_customer_dir, filename))
-        
-   
-        shutil.rmtree(temp_customer_dir)
-        update_dataset(customer_id, final_customer_dir)     
+        _update_dataset(customer_id, final_prefix)
         return JSONResponse(content={
-            "message": f"Documents finalized and dataset updated for customer {customer_id}"
+            "message": f"Documents processed for customer {customer_id}"
         }, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-def _update_dataset(customer_id: str, new_directory: str):
+def _update_dataset(customer_id: str, new_prefix: str):
     try:
-        os.makedirs(new_directory, exist_ok=True)
-        print(f"Updating dataset for customer_id: {customer_id}, new_directory: {new_directory}")
-        rag_manager.update_customer_dataset(customer_id, new_directory)
+        print(f"Updating dataset for customer_id: {customer_id}, new_prefix: {new_prefix}")
+        local_customer_dir = f"Dataset_customer{customer_id}"
+        s3_customer_prefix = f'Dataset_customer{customer_id}/'
+        for root, _, files in os.walk(local_customer_dir):
+            for file in files:
+                local_path = os.path.join(root, file)
+                relative_path = os.path.relpath(local_path, local_customer_dir)
+                s3_key = os.path.join(s3_customer_prefix, relative_path)
+                s3.upload_file(local_path, bucket_name, s3_key)
+        rag_manager.update_customer_dataset(customer_id, new_prefix)
         print(f"Dataset updated successfully for customer {customer_id}")
     except Exception as e:
         raise Exception(f"Failed to update dataset: {str(e)}")
@@ -129,8 +138,8 @@ def _update_dataset(customer_id: str, new_directory: str):
 @app.post("/update_dataset")
 def update_dataset(customer_id: str):
     try:
-        new_directory = f"Dataset_customer{customer_id}"
-        _update_dataset(customer_id, new_directory)
+        new_prefix = f"Dataset_customer{customer_id}"
+        _update_dataset(customer_id, new_prefix)
         return JSONResponse(content={
             "message": f"Dataset updated successfully for customer {customer_id}"
         }, status_code=200)
@@ -204,11 +213,6 @@ async def run_content_extraction(customer_id: str = Body(...), urls: List[str] =
             '-a', f'urls={",".join(urlsList)}',
             '-o', f'{content_output_file}'
         ], cwd=r'myproject')
-        # source_path2 = os.path.join("myproject", f"{urlsList}")
-        
-        # if os.path.exists(source_path2):
-        #     os.remove(source_path2)
-
         source_path = os.path.join("myproject", f"{content_output_file}")
         destination_path = os.path.join(os.path.dirname(__file__), f"{content_output_file}")
                   
@@ -255,16 +259,17 @@ async def run_content_extraction(customer_id: str = Body(...), urls: List[str] =
 @app.post("/add_text_to_dataset")
 async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Body(...)):
     try:
-        
-        customer_dir = f"Dataset_customer{customer_id}"
-        os.makedirs(customer_dir, exist_ok=True)
+        s3 = boto3.client('s3')
+        bucket_name = os.environ['AWS_S3_BUCKET_NAME']
+        text_key = f'Dataset_customer{customer_id}/manual_input_{customer_id}.txt'
 
-        
-        text_file_path = os.path.join(customer_dir, f"manual_input_{customer_id}.txt")
-        with open(text_file_path, 'w', encoding='utf-8') as text_file:
-            text_file.write(user_text)
+        s3.put_object(
+            Bucket=bucket_name,
+            Key=text_key,
+            Body=user_text.encode('utf-8')
+        )
 
-        _update_dataset(customer_id, customer_dir)
+        _update_dataset(customer_id, f'Dataset_customer{customer_id}/')
 
         return JSONResponse(content={
             "message": f"Text added successfully to dataset for customer {customer_id}",
@@ -276,23 +281,25 @@ async def add_text_to_dataset(customer_id: str = Body(...), user_text: str = Bod
 @app.post("/add_faq")
 def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str = Body(...)):
     try:
-        customer_dir = f"Dataset_customer{customer_id}"
-        os.makedirs(customer_dir, exist_ok=True)
+        s3 = boto3.client('s3')
+        bucket_name = os.environ['AWS_S3_BUCKET_NAME']
+        faq_key = f'Dataset_customer{customer_id}/faq_{customer_id}.json'
 
-        faq_file_path = os.path.join(customer_dir, f"faq_{customer_id}.json")
-
-        if os.path.exists(faq_file_path):
-            with open(faq_file_path, 'r', encoding='utf-8') as faq_file:
-                faq_data = json.load(faq_file)
-        else:
+        try:
+            obj = s3.get_object(Bucket=bucket_name, Key=faq_key)
+            faq_data = json.loads(obj['Body'].read().decode('utf-8'))
+        except s3.exceptions.NoSuchKey:
             faq_data = {}
 
         faq_data[question] = answer
 
-        with open(faq_file_path, 'w', encoding='utf-8') as faq_file:
-            json.dump(faq_data, faq_file, indent=4)
+        s3.put_object(
+            Bucket=bucket_name,
+            Key=faq_key,
+            Body=json.dumps(faq_data).encode('utf-8')
+        )
 
-        update_dataset(customer_id, customer_dir)
+        _update_dataset(customer_id, f'Dataset_customer{customer_id}/')
 
         return JSONResponse(content={
             "message": f"FAQ added successfully for customer {customer_id}",
