@@ -33,7 +33,7 @@ class CustomerRAG:
 
     def initialize_vectorstore(self):
         if not os.path.exists(self.chroma_persist_dir):
-            # print("loading vectorstore from S3")
+            print("loading vectorstore from S3")
             self.load_vectorstore_from_s3()
         if os.path.exists(self.chroma_persist_dir):
             try:
@@ -42,6 +42,8 @@ class CustomerRAG:
                     embedding_function=self.embeddings,
                     persist_directory=self.chroma_persist_dir
                 )
+                if self.vectorstore._collection.count() == 0:
+                    print("Collection is empty. Consider loading documents.")   
             except Exception as e:
                 print(f"Failed to load vectorstore locally: {e}")
                 self.vectorstore = None
@@ -50,15 +52,16 @@ class CustomerRAG:
             self.vectorstore = None
 
     def save_vectorstore_to_s3(self):
-        s3 = boto3.client('s3')
-        bucket_name = os.environ['AWS_S3_BUCKET_NAME']
+        if not self.vectorstore:
+            print("No vectorstore to save.")
+            return
         prefix = f'chroma_db_customer{self.customer_id}/'
         for root, _, files in os.walk(self.chroma_persist_dir):
             for file in files:
                 local_path = os.path.join(root, file)
                 relative_path = os.path.relpath(local_path, self.chroma_persist_dir)
                 s3_key = prefix + relative_path.replace("\\", "/")
-                s3.upload_file(local_path, bucket_name, s3_key)
+                self.s3_client.upload_file(local_path, self.s3_bucket, s3_key)
 
     def load_vectorstore_from_s3(self):
         prefix = f'chroma_db_customer{self.customer_id}/'
@@ -75,15 +78,21 @@ class CustomerRAG:
             self.vectorstore = None
             return
 
+        print(f"Found {len(objects)} objects in S3 under prefix '{prefix}':")
+        for obj in objects:
+            print(f"- {obj['Key']}")
+
+        os.makedirs(self.chroma_persist_dir, exist_ok=True)
         for obj in objects:
             key = obj['Key']
             relative_path = os.path.relpath(key, prefix)
             local_path = os.path.join(self.chroma_persist_dir, relative_path)
- 
             os.makedirs(os.path.dirname(local_path), exist_ok=True)
             self.s3_client.download_file(self.s3_bucket, key, local_path)
+        print(f"Vectorstore loaded from S3 under prefix {prefix}")
 
         self.vectorstore = Chroma(
+            collection_name=f'customer_{self.customer_id}',
             embedding_function=self.embeddings,
             persist_directory=self.chroma_persist_dir
         )
@@ -91,10 +100,9 @@ class CustomerRAG:
     def get_retriever(self):
         if not self.vectorstore:
             self.initialize_vectorstore()
-            # self.vectorstore = Chroma(persist_directory=self.chroma_persist_dir, embedding_function=self.embeddings)
-            if self.vectorstore is None or self.vectorstore._collection.count() == 0:
+        if self.vectorstore is None or self.vectorstore._collection.count() == 0:
                 self.load_documents()
-        if self.vectorstore._collection.count() == 0:
+        if not self.vectorstore or self.vectorstore._collection.count() == 0:
             raise ValueError("Vectorstore is empty. Please ensure documents are loaded properly.")
         return self.vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 5})
 
@@ -128,6 +136,33 @@ class CustomerRAG:
                         documents.extend(loader.load())
                     finally:
                         os.remove(tmp_file_path)
+                elif file_extension == ".json":
+                    obj_body = self.s3_client.get_object(Bucket=self.s3_bucket, Key=key)['Body'].read()
+                    data = json.loads(obj_body.decode('utf-8'))
+                    if isinstance(data, dict):
+                        for entry in data.values():
+                            if isinstance(entry, str):
+                                doc = Document(page_content=entry, metadata={"source": key})
+                                documents.append(doc)
+                            elif isinstance(entry, dict) and 'content' in entry:
+                                doc = Document(page_content=entry['content'], metadata={"source": key})
+                                documents.append(doc)
+                            else:
+                                print(f"Unexpected format in {key}: {entry}")
+                    elif isinstance(data, list):
+                        for item in data:
+                            if isinstance(item, str):
+                                doc = Document(page_content=item, metadata={"source": key})
+                                documents.append(doc)
+                            elif isinstance(item, dict) and 'content' in item:
+                                doc = Document(page_content=item['content'], metadata={"source": key})
+                                documents.append(doc)
+                            else:
+                                print(f"Unexpected list item format in {key}: {item}")
+                    else:
+                        print(f"Unsupported JSON structure in {key}")
+                else:
+                    print(f"Unsupported file type: {file_extension} for file {key}")
 
         if not documents:
             print("No documents found to load.")

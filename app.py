@@ -101,10 +101,10 @@ def finish_documents(customer_id: str = Body(...)):
                 file_name = key.split('/')[-1]
                 temp_file_path = os.path.join(temp_dir, file_name)
 
-                # Download the object to the temporary directory
+
                 s3.download_file(bucket_name, key, temp_file_path)
 
-                # Upload the file to the final prefix
+
                 new_key = key.replace(temp_prefix, final_prefix)
                 s3.upload_file(temp_file_path, bucket_name, new_key)
 
