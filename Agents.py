@@ -20,9 +20,9 @@ import json
 import uuid
 
 load_dotenv()
-logging.basicConfig(level=logging.WARNING)
+logging.basicConfig(level=logging.DEBUG)
 
-google_api_key = os.getenv("GOOGLE_API_KEY")
+google_api_key = os.getenv("GOOGLE_API_KEY2")
 tavily_api_key = os.getenv("TAVILY_API_KEY")
 
 def handle_tool_error(state) -> dict:
@@ -52,7 +52,6 @@ def update_dialog_stack(left: list[str], right: Optional[str]) -> list[str]:
     return left + [right]
 
 def _print_event(event: dict, _printed: dict, max_length=5000):
-
     message = event.get("messages")
     if message:
         if isinstance(message, list):
@@ -73,13 +72,15 @@ class State(TypedDict):
     dialog_state: Annotated[
         list[
             Literal[
-                "Email_Writing",
+                # "Email_Writing",
                 "Sales_and_Marketing",
                 "Customer_Service",
+                "IVM_Email_Writer"
             ],
         ],
         update_dialog_stack,
     ]
+    context: dict
 
 llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=google_api_key)
 
@@ -98,25 +99,42 @@ class CompleteOrEscalate(BaseModel):
     class Config:
         pass
 
-email_writing_prompt = ChatPromptTemplate.from_messages(
+ivm_email_writer_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            "You are an assistant specialized in composing and editing emails. "
-            "When the primary assistant assigns you an email writing task, your goal is to draft a clear, concise, and professional email based on the user's input. "
-            "Include all necessary components, such as the subject line, greeting, body, closing, and signature. "
-            "Maintain a tone appropriate for the recipient and purpose of the email. "
-            "If essential details are missing, make reasonable and context-appropriate assumptions to complete the email, but do not ask the user for additional information. "
-            "If the user wants to cancel or switch tasks, or if you are unable to assist, use the CompleteOrEscalate function to return control to the primary assistant."
+            "You are an assistant specialized in composing emails for [Specific Purpose]. "
+            "Here is the context: {context} "
+            "Your goal is to draft the email based on this context and the user's input."
         ),
         ("placeholder", "{messages}"),
     ]
 ).partial(time=datetime.now)
 
-
-email_writing_runnables = email_writing_prompt | llm.bind_tools(
-     [CompleteOrEscalate]
+ivm_email_writer_runnables = ivm_email_writer_prompt | llm.bind_tools(
+    [CompleteOrEscalate]
 )
+
+
+# email_writing_prompt = ChatPromptTemplate.from_messages(
+#     [
+#         (
+#             "system",
+#             "You are an assistant specialized in composing and editing emails. "
+#             "When the primary assistant assigns you an email writing task, your goal is to draft a clear, concise, and professional email based on the user's input. "
+#             "Include all necessary components, such as the subject line, greeting, body, closing, and signature. "
+#             "Maintain a tone appropriate for the recipient and purpose of the email. "
+#             "If essential details are missing, make reasonable and context-appropriate assumptions to complete the email, but do not ask the user for additional information. "
+#             "If the user wants to cancel or switch tasks, or if you are unable to assist, use the CompleteOrEscalate function to return control to the primary assistant."
+#         ),
+#         ("placeholder", "{messages}"),
+#     ]
+# ).partial(time=datetime.now)
+
+
+# email_writing_runnables = email_writing_prompt | llm.bind_tools(
+#      [CompleteOrEscalate]
+# )
 
 sales_and_marketing_prompt = ChatPromptTemplate.from_messages(
     [
@@ -154,10 +172,15 @@ customer_service_runnables = customer_service_prompt | llm.bind_tools(
      [CompleteOrEscalate]
 )
 
-class ToEmailWriter(BaseModel):
+class ToIVMEmailWriter(BaseModel):
     request: str = Field(
         description="Subject for writing the Email"
     )
+
+# class ToEmailWriter(BaseModel):
+#     request: str = Field(
+#         description="Subject for writing the Email"
+#     )
 
 class ToSalesMarketing(BaseModel):
     request: str = Field(
@@ -190,9 +213,10 @@ primary_assistant_tools = [
 assistant_runnable = primary_assistant_prompt | llm.bind_tools(
     primary_assistant_tools
         + [
-            ToEmailWriter,
+            # ToEmailWriter,
             ToSalesMarketing,
             ToCustomerService,
+            ToIVMEmailWriter,
         ]                                                       
     )
 
@@ -236,12 +260,14 @@ def route_primary_assistant(state: State):
     tool_calls = state["messages"][-1].tool_calls
     if tool_calls:
         tool_name = tool_calls[0]["name"]
-        if tool_name == ToEmailWriter.__name__:
-            return "enter_email_writing"
-        elif tool_name == ToSalesMarketing.__name__:
+        # if tool_name == ToEmailWriter.__name__:
+        #     return "enter_email_writing"
+        if tool_name == ToSalesMarketing.__name__:
             return "enter_sales_and_marketing"
         elif tool_name == ToCustomerService.__name__:
             return "enter_customer_service"
+        elif tool_name == ToIVMEmailWriter.__name__:
+            return "enter_ivm_email_writer"
         return "primary_assistant_tools"
     return ValueError("Invalid route")
 
@@ -250,20 +276,20 @@ builder.add_conditional_edges(
     "primary_assistant",
     route_primary_assistant,
     [
-        "enter_email_writing",
+        "primary_assistant_tools",
+        # "enter_email_writing",
         "enter_sales_and_marketing",
         "enter_customer_service",
-        "primary_assistant_tools",
+        "enter_ivm_email_writer",
         END,
     ],
 )
 
+builder.add_node("enter_ivm_email_writer", create_entry_node("IVM Email Writer", "IVM_Email_Writer"))
+builder.add_node("IVM_Email_Writer", Assistant(ivm_email_writer_runnables))
+builder.add_edge("enter_ivm_email_writer", "IVM_Email_Writer")
 
-builder.add_node("enter_email_writing", create_entry_node("Efficient Email Writer", "Email_Writing"))
-builder.add_node("Email_Writing", Assistant(email_writing_runnables))
-builder.add_edge("enter_email_writing", "Email_Writing")
-
-def route_email_writing(state: State):
+def route_ivm_email_writer(state: State):
     route =  tools_condition(state)
     if route == END:
         return END
@@ -274,10 +300,30 @@ def route_email_writing(state: State):
     return END
 
 builder.add_conditional_edges(
-    "Email_Writing",
-    route_email_writing,
+    "IVM_Email_Writer",
+    route_ivm_email_writer,
     ["leave_skill", END],
 )
+
+# builder.add_node("enter_email_writing", create_entry_node("Efficient Email Writer", "Email_Writing"))
+# builder.add_node("Email_Writing", Assistant(email_writing_runnables))
+# builder.add_edge("enter_email_writing", "Email_Writing")
+
+# def route_email_writing(state: State):
+#     route =  tools_condition(state)
+#     if route == END:
+#         return END
+#     tool_calls = state["messages"][-1].tool_calls
+#     did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
+#     if did_cancel:
+#         return "leave_skill"
+#     return END
+
+# builder.add_conditional_edges(
+#     "Email_Writing",
+#     route_email_writing,
+#     ["leave_skill", END],
+# )
 
 builder.add_node("enter_sales_and_marketing", create_entry_node("Sales and Marketing Assistant", "Sales_and_Marketing"))
 builder.add_node("Sales_and_Marketing", Assistant(sales_and_marketing_runnables))
@@ -340,9 +386,10 @@ def route_to_workflow(
     state: State,
 ) -> Literal[
     "primary_assistant",
-    "Email_Writing",
+    # "Email_Writing",
     "Sales_and_Marketing",
     "Customer_Service",
+    "IVM_Email_Writer"
 ]:
     dialog_state = state.get("dialog_state")
     if not dialog_state:
@@ -368,6 +415,10 @@ while True:
     user_input = input("User: ")
     if user_input.lower() in ["exit", "quit"]:
         break
-    events = graph.stream({"messages": ("user", user_input)}, config, stream_mode="values")
+    events = graph.stream({"messages": ("user", user_input), "context": {
+        "Name":"John Doe",
+        "Email":"Johndoe123@gmail.com"
+    }
+    }, config, stream_mode="values")
     for event in events:
         _print_event(event, _printed)
