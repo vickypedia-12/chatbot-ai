@@ -8,7 +8,7 @@ from langchain_community.tools.tavily_search import TavilySearchResults
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable, RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import ToolMessage,HumanMessage, AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, StateGraph, START
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -20,7 +20,7 @@ import json
 import uuid
 
 load_dotenv()
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(level=logging.WARNING)
 
 google_api_key = os.getenv("GOOGLE_API_KEY2")
 tavily_api_key = os.getenv("TAVILY_API_KEY")
@@ -84,6 +84,7 @@ class State(TypedDict):
 
 llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=google_api_key)
 
+
 class Assistant:
     def __init__(self, runnable: Runnable):
         self.runnable = runnable
@@ -99,13 +100,21 @@ class CompleteOrEscalate(BaseModel):
     class Config:
         pass
 
+def filter_messages(state: State) -> State:
+    filtered_messages = [
+        msg for msg in state["messages"] 
+        if not isinstance(msg, (HumanMessage, ToolMessage))
+    ]
+    state["messages"] = filtered_messages
+    return state
+
 ivm_email_writer_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
             "You are an assistant specialized in composing emails for [Specific Purpose]. "
             "Here is the context: {context} "
-            "Your goal is to draft the email based on this context and the user's input."
+            "Your goal is to draft the email based on this context and the user's input is the subject given to you, do not ask the user any clarification or input or anything just respond back with an email  "
         ),
         ("placeholder", "{messages}"),
     ]
@@ -223,8 +232,7 @@ assistant_runnable = primary_assistant_prompt | llm.bind_tools(
 def create_entry_node(assistant_name: str, new_dialog_state: str) -> Callable:
     def entry_node(state: State) -> dict:
         tool_call_id = state["messages"][-1].tool_calls[0]["id"]
-
-        return {
+        new_state = {
             "messages": [
                 ToolMessage(
                     content=f"The assistant is now the {assistant_name}. Reflect on the above conversation between the host assistant and the user.",
@@ -233,6 +241,7 @@ def create_entry_node(assistant_name: str, new_dialog_state: str) -> Callable:
             ],
             "dialog_state": new_dialog_state,
         }
+        return new_state
     return entry_node
 
 builder = StateGraph(State)
@@ -304,26 +313,6 @@ builder.add_conditional_edges(
     route_ivm_email_writer,
     ["leave_skill", END],
 )
-
-# builder.add_node("enter_email_writing", create_entry_node("Efficient Email Writer", "Email_Writing"))
-# builder.add_node("Email_Writing", Assistant(email_writing_runnables))
-# builder.add_edge("enter_email_writing", "Email_Writing")
-
-# def route_email_writing(state: State):
-#     route =  tools_condition(state)
-#     if route == END:
-#         return END
-#     tool_calls = state["messages"][-1].tool_calls
-#     did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
-#     if did_cancel:
-#         return "leave_skill"
-#     return END
-
-# builder.add_conditional_edges(
-#     "Email_Writing",
-#     route_email_writing,
-#     ["leave_skill", END],
-# )
 
 builder.add_node("enter_sales_and_marketing", create_entry_node("Sales and Marketing Assistant", "Sales_and_Marketing"))
 builder.add_node("Sales_and_Marketing", Assistant(sales_and_marketing_runnables))
@@ -401,24 +390,18 @@ builder.add_conditional_edges("fetch_user_info", route_to_workflow)
 memory = MemorySaver()
 graph = builder.compile(checkpointer=memory)
 
-
-thread_id = str(uuid.uuid4())
-
-config = {
-    "configurable": {
-        "thread_id": thread_id
+def get_agentic_reply(user_phrase: str, context: str = None, thread_id: str = None) -> str:
+    if thread_id is None:
+        thread_id = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+    
+    state = {
+        "messages": [("user", user_phrase)],
+        "context": context
     }
-}
 
-_printed = {'message_ids': set(), 'last_state': None}
-while True:
-    user_input = input("User: ")
-    if user_input.lower() in ["exit", "quit"]:
-        break
-    events = graph.stream({"messages": ("user", user_input), "context": {
-        "Name":"John Doe",
-        "Email":"Johndoe123@gmail.com"
-    }
-    }, config, stream_mode="values")
-    for event in events:
-        _print_event(event, _printed)
+    final_state = graph.invoke(state, config)
+    final_state = filter_messages(final_state)
+    messages = final_state['messages']
+    assistant_responses = [msg.content for msg in messages if isinstance(msg, AIMessage)]
+    return assistant_responses

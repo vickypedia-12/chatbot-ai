@@ -10,6 +10,7 @@ from langchain_core.runnables import Runnable, RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableLambda
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from langgraph.graph import END, StateGraph, START
 from langgraph.prebuilt import ToolNode, tools_condition
 from dotenv import load_dotenv
@@ -20,7 +21,7 @@ import json
 import uuid
 
 load_dotenv()
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(level=logging.WARNING)
 
 google_api_key = os.getenv("GOOGLE_API_KEY2")
 tavily_api_key = os.getenv("TAVILY_API_KEY")
@@ -65,6 +66,7 @@ def _print_event(event: dict, _printed: dict, max_length=5000):
                     msg_repr = msg_repr[:max_length] + " ... (truncated)"
                 print(msg_repr)
                 _printed.setdefault('message_ids', set()).add(msg.id)
+
 
 class State(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
@@ -115,6 +117,13 @@ ivm_email_writer_runnables = ivm_email_writer_prompt | llm.bind_tools(
     [CompleteOrEscalate]
 )
 
+def filter_messages(state: State) -> State:
+    filtered_messages = [
+        msg for msg in state["messages"] 
+        if not isinstance(msg, (HumanMessage, ToolMessage))
+    ]
+    state["messages"] = filtered_messages
+    return state
 
 # email_writing_prompt = ChatPromptTemplate.from_messages(
 #     [
@@ -253,7 +262,9 @@ builder.add_node(
 )
 builder.add_edge("primary_assistant_tools", "primary_assistant")
 
+
 def route_primary_assistant(state: State):
+    # state = filter_messages(state)
     route = tools_condition(state)
     if route == END:
         return END
@@ -290,6 +301,7 @@ builder.add_node("IVM_Email_Writer", Assistant(ivm_email_writer_runnables))
 builder.add_edge("enter_ivm_email_writer", "IVM_Email_Writer")
 
 def route_ivm_email_writer(state: State):
+    # state = filter_messages(state)
     route =  tools_condition(state)
     if route == END:
         return END
@@ -330,6 +342,7 @@ builder.add_node("Sales_and_Marketing", Assistant(sales_and_marketing_runnables)
 builder.add_edge("enter_sales_and_marketing", "Sales_and_Marketing")
 
 def route_sales_and_marketing(state: State):
+    # state = filter_messages(state)
     route =  tools_condition(state)
     if route == END:
         return END
@@ -350,6 +363,7 @@ builder.add_node("Customer_Service", Assistant(customer_service_runnables))
 builder.add_edge("enter_customer_service", "Customer_Service")
 
 def route_customer_service(state: State):
+    # state = filter_messages(state)
     route =  tools_condition(state)
     if route == END:
         return END
@@ -410,15 +424,36 @@ config = {
     }
 }
 
-_printed = {'message_ids': set(), 'last_state': None}
-while True:
-    user_input = input("User: ")
-    if user_input.lower() in ["exit", "quit"]:
-        break
-    events = graph.stream({"messages": ("user", user_input), "context": {
-        "Name":"John Doe",
-        "Email":"Johndoe123@gmail.com"
+# _printed = {'message_ids': set(), 'last_state': None}
+# while True:
+#     user_input = input("User: ")
+#     if user_input.lower() in ["exit", "quit"]:
+#         break
+#     events = graph.stream({"messages": ("user", user_input)}, config, stream_mode="values")
+#     for event in events:
+#         event = filter_messages(event) 
+#         _print_event(event, _printed)
+
+def get_agentic_reply(user_phrase: str, context: str = None, thread_id: str = None) -> str:
+    if thread_id is None:
+        thread_id = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+    
+    state = {
+        "messages": [("user", user_phrase)],
+        "context": context,
     }
-    }, config, stream_mode="values")
-    for event in events:
-        _print_event(event, _printed)
+
+    final_state = graph.invoke(state, config)
+    final_state = filter_messages(final_state)
+    messages = final_state['messages']
+    assistant_responses = [msg.content for msg in messages if isinstance(msg, AIMessage)]
+
+    return assistant_responses
+
+
+    #     "context": {
+    #     "Name":"John Doe",
+    #     "Email":"Johndoe123@gmail.com"
+    # } 
+    # Write an email with subject "Confirmation of order #120871 for Iphone 15 pro max"

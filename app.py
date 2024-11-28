@@ -16,6 +16,7 @@ import json
 from myproject.myproject.spiders.content_extractor import ContentExtractorSpider
 from myproject.myproject.spiders.subdirectory_spider import SubdirectorySpider
 import subprocess
+from Agents import get_agentic_reply
 load_dotenv()
 app = FastAPI()
 
@@ -28,7 +29,7 @@ app.add_middleware(
 )
 
 # asyncioreactor.install()
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
 class ChatMessage(BaseModel):
@@ -305,6 +306,14 @@ def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str
             "message": f"FAQ added successfully for customer {customer_id}",
             "faq_file": f"faq_{customer_id}.json"
         }, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+@app.post("/generate_email")
+async def agentic_reply(user_phrase: str = Body(...), context: dict = Body(None), thread_id: str = Body(None)):
+    try:
+        reply = get_agentic_reply(user_phrase, context, thread_id)
+        return JSONResponse(content={"reply": reply}, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
