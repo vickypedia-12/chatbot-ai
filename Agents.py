@@ -288,7 +288,6 @@ builder.add_conditional_edges(
     route_primary_assistant,
     [
         "primary_assistant_tools",
-        # "enter_email_writing",
         "enter_sales_and_marketing",
         "enter_customer_service",
         "enter_ivm_email_writer",
@@ -317,25 +316,6 @@ builder.add_conditional_edges(
     ["leave_skill", END],
 )
 
-# builder.add_node("enter_email_writing", create_entry_node("Efficient Email Writer", "Email_Writing"))
-# builder.add_node("Email_Writing", Assistant(email_writing_runnables))
-# builder.add_edge("enter_email_writing", "Email_Writing")
-
-# def route_email_writing(state: State):
-#     route =  tools_condition(state)
-#     if route == END:
-#         return END
-#     tool_calls = state["messages"][-1].tool_calls
-#     did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
-#     if did_cancel:
-#         return "leave_skill"
-#     return END
-
-# builder.add_conditional_edges(
-#     "Email_Writing",
-#     route_email_writing,
-#     ["leave_skill", END],
-# )
 
 builder.add_node("enter_sales_and_marketing", create_entry_node("Sales and Marketing Assistant", "Sales_and_Marketing"))
 builder.add_node("Sales_and_Marketing", Assistant(sales_and_marketing_runnables))
@@ -434,9 +414,10 @@ config = {
 #         event = filter_messages(event) 
 #         _print_event(event, _printed)
 
-def get_agentic_reply(user_phrase: str, context: str = None, thread_id: str = None) -> str:
-    if thread_id is None:
-        thread_id = str(uuid.uuid4())
+def get_agentic_reply(user_phrase: str, context: str = None) -> str:
+    
+    thread_id = str(uuid.uuid4())
+
     config = {"configurable": {"thread_id": thread_id}}
     
     state = {

@@ -390,9 +390,9 @@ builder.add_conditional_edges("fetch_user_info", route_to_workflow)
 memory = MemorySaver()
 graph = builder.compile(checkpointer=memory)
 
-def get_agentic_reply(user_phrase: str, context: str = None, thread_id: str = None) -> str:
-    if thread_id is None:
-        thread_id = str(uuid.uuid4())
+def get_agentic_reply(user_phrase: str, context: str = None) -> str:
+    
+    thread_id = str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
     
     state = {

@@ -310,9 +310,10 @@ def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/agentic_reply")
-async def agentic_reply(user_phrase: str = Body(...), context: dict = Body(None), thread_id: str = Body(None)):
+async def agentic_reply(user_phrase: str = Body(...), context: dict = Body(None)):
     try:
-        reply = get_agentic_reply(user_phrase, context, thread_id)
+        user_phrase = "This is subject for the email is" + user_phrase + "write an email based on the provided subject, Please donot provide anything other than the email based on the subject, You are given context for with the subject explain that context properly, and there is one PDf being attached to the email geenrated by you before sending, so please end the email with, here's the attached pdf for the same."
+        reply = get_agentic_reply(user_phrase, context)
         return JSONResponse(content={"reply": reply}, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
