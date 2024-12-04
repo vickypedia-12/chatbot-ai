@@ -105,9 +105,10 @@ ivm_email_writer_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            "You are an assistant specialized in composing emails for [Specific Purpose]. "
-            "Here is the context: {context} "
-            "Your goal is to draft the email based on this context and the user's input."
+            "You are an assistant specialized in composing emails for subject provided. "
+            "Here is the context: {context} , provide a summary of the context and write a professional email based on the user's input. "
+            "Your goal is to draft the email based on this context and the user's input, write only email nothing else."
+            "can you response back in Mail format, dont write anything on who the sender is for now"
         ),
         ("placeholder", "{messages}"),
     ]
@@ -124,26 +125,6 @@ def filter_messages(state: State) -> State:
     ]
     state["messages"] = filtered_messages
     return state
-
-# email_writing_prompt = ChatPromptTemplate.from_messages(
-#     [
-#         (
-#             "system",
-#             "You are an assistant specialized in composing and editing emails. "
-#             "When the primary assistant assigns you an email writing task, your goal is to draft a clear, concise, and professional email based on the user's input. "
-#             "Include all necessary components, such as the subject line, greeting, body, closing, and signature. "
-#             "Maintain a tone appropriate for the recipient and purpose of the email. "
-#             "If essential details are missing, make reasonable and context-appropriate assumptions to complete the email, but do not ask the user for additional information. "
-#             "If the user wants to cancel or switch tasks, or if you are unable to assist, use the CompleteOrEscalate function to return control to the primary assistant."
-#         ),
-#         ("placeholder", "{messages}"),
-#     ]
-# ).partial(time=datetime.now)
-
-
-# email_writing_runnables = email_writing_prompt | llm.bind_tools(
-#      [CompleteOrEscalate]
-# )
 
 sales_and_marketing_prompt = ChatPromptTemplate.from_messages(
     [
@@ -186,11 +167,6 @@ class ToIVMEmailWriter(BaseModel):
         description="Subject for writing the Email"
     )
 
-# class ToEmailWriter(BaseModel):
-#     request: str = Field(
-#         description="Subject for writing the Email"
-#     )
-
 class ToSalesMarketing(BaseModel):
     request: str = Field(
         description="Any queries regarding Sales and Marketing"
@@ -222,7 +198,6 @@ primary_assistant_tools = [
 assistant_runnable = primary_assistant_prompt | llm.bind_tools(
     primary_assistant_tools
         + [
-            # ToEmailWriter,
             ToSalesMarketing,
             ToCustomerService,
             ToIVMEmailWriter,
@@ -370,7 +345,7 @@ def pop_dialog_state(state: State) -> dict:
         )
     return {
         "dialog_state": "pop",
-        # "messages": messages,
+
     }
 
 builder.add_node("leave_skill", pop_dialog_state)
@@ -380,7 +355,7 @@ def route_to_workflow(
     state: State,
 ) -> Literal[
     "primary_assistant",
-    # "Email_Writing",
+
     "Sales_and_Marketing",
     "Customer_Service",
     "IVM_Email_Writer"
@@ -404,15 +379,6 @@ config = {
     }
 }
 
-# _printed = {'message_ids': set(), 'last_state': None}
-# while True:
-#     user_input = input("User: ")
-#     if user_input.lower() in ["exit", "quit"]:
-#         break
-#     events = graph.stream({"messages": ("user", user_input)}, config, stream_mode="values")
-#     for event in events:
-#         event = filter_messages(event) 
-#         _print_event(event, _printed)
 
 def get_agentic_reply(user_phrase: str, context: str = None) -> str:
     
@@ -431,10 +397,3 @@ def get_agentic_reply(user_phrase: str, context: str = None) -> str:
     assistant_responses = [msg.content for msg in messages if isinstance(msg, AIMessage)]
 
     return assistant_responses
-
-
-    #     "context": {
-    #     "Name":"John Doe",
-    #     "Email":"Johndoe123@gmail.com"
-    # } 
-    # Write an email with subject "Confirmation of order #120871 for Iphone 15 pro max"
