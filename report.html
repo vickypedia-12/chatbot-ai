@@ -1,0 +1,140 @@
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<title>Customer Query Analysis Report</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body {
+  font-family: sans-serif;
+}
+h1, h2, h3 {
+  color: #0056b3; /* A nice dark blue */
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 1em;
+}
+th, td {
+  border: 1px solid #ddd;
+  padding: 8px;
+  text-align: left;
+}
+th {
+  background-color: #f2f2f2;
+}
+canvas {
+  max-width: 300px; /* Keep charts small */
+  max-height: 200px;
+}
+</style>
+</head>
+<body>
+
+<h1>Customer Query Analysis Report</h1>
+
+<h2>Summary of Key Findings</h2>
+<ul>
+  <li><b>High volume of duplicate queries:</b> A significant portion of queries are duplicates, indicating potential areas for process improvement.</li>
+  <li><b>Ground Handling is the most frequent offering:</b>  This suggests a high demand or interest in Ground Handling services.</li>
+  <li><b>Diverse query origins:</b> Queries originate from various sources (Online Search, Referrals, etc.), indicating a multi-channel approach is being used.</li>
+  <li><b>Varied actions required:</b>  Different actions (Follow-up, Send Quote, etc.) are needed, implying a range of customer interaction needs.</li>
+</ul>
+
+
+<h2>Query Distribution</h2>
+<canvas id="queryDistributionChart"></canvas>
+<script>
+const queryData = {
+  labels: ['Original', 'Duplicate'],
+  datasets: [{
+    data: [2, 13],
+    backgroundColor: ['#36A2EB','#FF6384']
+  }]
+};
+const queryConfig = {
+  type: 'pie',
+  data: queryData
+};
+const queryChart = new Chart(
+  document.getElementById('queryDistributionChart'),
+  queryConfig
+);
+</script>
+
+
+<h2>Overall Query Analysis</h2>
+<p>A total of 15 queries were received on 27-Nov-24.  The majority (86.7%) are duplicates, indicating a need for further analysis to understand the underlying causes and potential improvements to prevent recurrence.</p>
+
+
+<h2>Query Analysis by Offerings</h2>
+<canvas id="offeringsChart"></canvas>
+<script>
+const offeringsData = {
+  labels: ['Ground Handling', 'Cabin Crew'],
+  datasets: [{
+    data: [11, 4],
+    backgroundColor: ['#FFCE56', '#4BC0C0']
+  }]
+};
+
+const offeringsConfig = {
+  type: 'bar',
+  data: offeringsData
+};
+const offeringsChart = new Chart(
+  document.getElementById('offeringsChart'),
+  offeringsConfig
+);
+</script>
+
+
+<h2>Query Analysis by References</h2>
+<canvas id="referencesChart"></canvas>
+<script>
+  const referencesData = {
+    labels: ['Referral', 'Business Event', 'Online Search', 'Conference', 'Website', 'Recruitment Fair', 'Online Ad', 'Email Campaign', 'Direct Contact', 'Customer Survey', 'Walk-in (Education-Fair)'],
+    datasets: [{
+      data: [2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2],
+      backgroundColor: '#64B5F6' //Single color for simplicity
+    }]
+  };
+  const referencesConfig = {
+    type: 'bar',
+    data: referencesData
+  };
+  const referencesChart = new Chart(
+    document.getElementById('referencesChart'),
+    referencesConfig
+  );
+</script>
+
+
+<h2>Query Analysis by Actions</h2>
+<canvas id="actionsChart"></canvas>
+<script>
+const actionsData = {
+  labels: ['Follow-up Required', 'Send Quote', 'Schedule Meeting', 'Provide Additional Info', 'Review Application', 'Customize Proposal', 'Confirm Interview', 'Prepare Bulk Quote', 'Send Training Brochure', 'Negotiate Terms', 'Analyze Feedback', 'Initiate Service Setup', 'Verify Duplicate', 'Process Application'],
+  datasets: [{
+    data: [1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    backgroundColor: '#9CCC65' //Single color for simplicity
+  }]
+};
+const actionsConfig = {
+  type: 'bar',
+  data: actionsData
+};
+const actionsChart = new Chart(
+  document.getElementById('actionsChart'),
+  actionsConfig
+);
+</script>
+
+
+<h2>Conclusion</h2>
+<p>This analysis highlights a pattern of numerous duplicate queries, predominantly focused on Ground Handling services. The diverse range of reference sources underscores the multi-channel nature of the query generation.  Further investigation could focus on streamlining query handling processes to reduce duplicates and improve efficiency. </p>
+
+</body>
+</html>
+```

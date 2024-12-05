@@ -1,0 +1,15 @@
+select,query_id,date,name,phone,email,offerings,location,status,query,reference,type,numberofduplicates,actions
+N/A,14,27-Nov-24,Jon Stewart Doe,6019521325,rahul@mail.com,Ground Handling,New York,New,Inquiry about services,Referral,Duplicate,12,Follow-up Required
+N/A,13,27-Nov-24,Gottfried Wilhelm Leibniz,6019521325,akashyadv7233@gmail.com,Ground Handling,Los Angeles,New,Request for pricing,Business Event,Duplicate,11,Send Quote
+N/A,12,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Ground Handling,Chicago,New,Interested in partnership,Online Search,Duplicate,10,Schedule Meeting
+N/A,11,27-Nov-24,Akash,6019521325,rahul@mail.co,Ground Handling,Houston,New,Follow-up on previous inquiry,Conference,Duplicate,9,Provide Additional Info
+N/A,10,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Cabin Crew,Miami,New,Job application submission,Website,Duplicate,8,Review Application
+N/A,9,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Ground Handling,Seattle,New,Service customization request,Referral,Duplicate,7,Customize Proposal
+N/A,8,27-Nov-24,Gottfried Wilhelm Leibniz,6019521325,damodar@3.com,Cabin Crew,Dallas,New,Interview scheduling,Recruitment Fair,Duplicate,6,Confirm Interview
+N/A,7,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Ground Handling,San Francisco,New,Bulk service inquiry,Online Ad,Duplicate,5,Prepare Bulk Quote
+N/A,6,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Cabin Crew,Denver,New,Training program details,Email Campaign,Duplicate,4,Send Training Brochure
+N/A,5,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Ground Handling,Boston,New,Service contract negotiation,Direct Contact,Duplicate,3,Negotiate Terms
+N/A,4,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Ground Handling,Atlanta,New,Service feedback,Customer Survey,Duplicate,2,Analyze Feedback
+N/A,3,27-Nov-24,Akash,6019521325,akashyadv7233@gmail.com,Ground Handling,Philadelphia,New,Initial service request,Website,Original,1,Initiate Service Setup
+N/A,2,27-Nov-24,Arvind Gupta,9833911446,guptaarvind2602@gmail.com,Cabin Crew,Mumbai,New,Test,Walk-in (Education-Fair),Duplicate,2,Verify Duplicate
+N/A,1,27-Nov-24,Arvind Gupta,9833911446,guptaarvind2602@gmail.com,Cabin Crew,Mumbai,New,Test,Walk-in (Education-Fair),Original,1,Process Application
