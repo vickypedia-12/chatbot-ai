@@ -379,7 +379,7 @@ config = {
 }
 
 
-def get_agentic_reply(user_phrase: str, context: str = None) -> str:
+def get_agentic_reply(user_phrase: str, context: str) -> json:
     
     thread_id = str(uuid.uuid4())
 
