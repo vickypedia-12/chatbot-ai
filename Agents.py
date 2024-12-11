@@ -239,15 +239,14 @@ builder.add_edge("primary_assistant_tools", "primary_assistant")
 
 
 def route_primary_assistant(state: State):
-    # state = filter_messages(state)
+    
     route = tools_condition(state)
     if route == END:
         return END
     tool_calls = state["messages"][-1].tool_calls
     if tool_calls:
         tool_name = tool_calls[0]["name"]
-        # if tool_name == ToEmailWriter.__name__:
-        #     return "enter_email_writing"
+        
         if tool_name == ToSalesMarketing.__name__:
             return "enter_sales_and_marketing"
         elif tool_name == ToCustomerService.__name__:
@@ -318,7 +317,7 @@ builder.add_node("Customer_Service", Assistant(customer_service_runnables))
 builder.add_edge("enter_customer_service", "Customer_Service")
 
 def route_customer_service(state: State):
-    # state = filter_messages(state)
+    
     route =  tools_condition(state)
     if route == END:
         return END
@@ -394,6 +393,9 @@ def get_agentic_reply(user_phrase: str, context: str = None) -> str:
     final_state = graph.invoke(state, config)
     final_state = filter_messages(final_state)
     messages = final_state['messages']
-    assistant_responses = [msg.content for msg in messages if isinstance(msg, AIMessage)]
+    assistant_responses = [
+        msg.content for msg in messages
+        if isinstance(msg, AIMessage) and msg.content.strip()
+    ]
 
-    return assistant_responses
+    return assistant_responses[-1]
