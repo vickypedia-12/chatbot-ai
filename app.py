@@ -310,9 +310,9 @@ def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str
         raise HTTPException(status_code=500, detail=str(e))
     
 @app.post("/ivm/generate_email")
-async def agentic_reply(context: dict = Body(None),):
+async def agentic_reply(context: dict = Body(None)):
     try:
-        user_phrase = """
+        custom_prompt = """
         The subject of the email is "Quotation Message", do not mention the keyword, subject
         The email should be formal and professional
         The receiver should be addressed as "Dear Sir/Madam"
@@ -327,7 +327,22 @@ async def agentic_reply(context: dict = Body(None),):
         Do not add "```" at the end of the message
 
 """
-        reply = get_agentic_reply(user_phrase, context)
+        reply = get_agentic_reply(custom_prompt, context)
+        return JSONResponse(content={"reply": reply}, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+@app.post(("/crm/suggest_email"))
+async def suggest_email(data: dict = Body(None)):
+    try:
+        custom_prompt = """
+        with this data, as a customer relation management email chatbot, suggest what kind of email you can send to this person, depending on this data, suggest a professional email to be sent to this person.
+        Please think carefully and return a single JSON object with:
+        - **subject**: The subject line for the professional email.
+        - **message**: The body of the email.
+            
+"""
+        reply = get_agentic_reply(custom_prompt, data)
         return JSONResponse(content={"reply": reply}, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

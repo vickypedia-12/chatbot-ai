@@ -74,10 +74,10 @@ class State(TypedDict):
     dialog_state: Annotated[
         list[
             Literal[
-                # "Email_Writing",
                 "Sales_and_Marketing",
                 "Customer_Service",
                 "IVM_Email_Writer"
+                "CRM_Email_suggestor",
             ],
         ],
         update_dialog_stack,
@@ -100,6 +100,24 @@ class CompleteOrEscalate(BaseModel):
 
     class Config:
         pass
+
+CRM_Email_suggestor_prompt = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are specialized in giving suggestions for Professional Customer Relation Management email genrator."
+            "Here is the data: {data} Provided, think carefully, and return one Json Object with the Subject for the professional email and the body of the email as a message."
+            "Your goal is to suggest one professional mail, depending on the data provided to you."
+            "You can use the data provided to you to suggest a professional email."
+            "Don't ask any question from your side, the data provided is enough to suggest a professional email."
+        ),
+        ("placeholder", "{messages}"),
+    ]
+).partial(time=datetime.now)
+crm_email_suggestor_runnables = CRM_Email_suggestor_prompt| llm.bind_tools(
+    [CompleteOrEscalate]
+)
+
 
 ivm_email_writer_prompt = ChatPromptTemplate.from_messages(
     [
@@ -177,6 +195,10 @@ class ToCustomerService(BaseModel):
         description="Any Customer Service request from user"
     )
 
+class ToCRMEmailSuggestor(BaseModel):
+    request: str = Field(
+        description="Data for suggesting the customer Relation Management Email"
+    )
 
 primary_assistant_prompt = ChatPromptTemplate.from_messages(
     [
@@ -201,6 +223,7 @@ assistant_runnable = primary_assistant_prompt | llm.bind_tools(
             ToSalesMarketing,
             ToCustomerService,
             ToIVMEmailWriter,
+            ToCRMEmailSuggestor,
         ]                                                       
     )
 
@@ -253,6 +276,8 @@ def route_primary_assistant(state: State):
             return "enter_customer_service"
         elif tool_name == ToIVMEmailWriter.__name__:
             return "enter_ivm_email_writer"
+        elif tool_name == ToCRMEmailSuggestor.__name__:
+            return "enter_crm_email_suggestor"
         return "primary_assistant_tools"
     return ValueError("Invalid route")
 
@@ -265,8 +290,30 @@ builder.add_conditional_edges(
         "enter_sales_and_marketing",
         "enter_customer_service",
         "enter_ivm_email_writer",
+        "enter_crm_email_suggestor",
         END,
     ],
+)
+
+builder.add_node("enter_crm_email_suggestor", create_entry_node("CRM Email Suggestor", "CRM_Email_suggestor"))
+builder.add_node("CRM_Email_suggestor", Assistant(crm_email_suggestor_runnables))
+builder.add_edge("enter_crm_email_suggestor", "CRM_Email_suggestor")
+
+def route_crm_email_suggestor(state: State):
+    # state = filter_messages(state)
+    route =  tools_condition(state)
+    if route == END:
+        return END
+    tool_calls = state["messages"][-1].tool_calls
+    did_cancel = any(tc["name"] == CompleteOrEscalate.__name__ for tc in tool_calls)
+    if did_cancel:
+        return "leave_skill"
+    return END
+
+builder.add_conditional_edges(
+    "CRM_Email_suggestor",
+    route_crm_email_suggestor,
+    ["leave_skill", END],
 )
 
 builder.add_node("enter_ivm_email_writer", create_entry_node("IVM Email Writer", "IVM_Email_Writer"))
@@ -354,10 +401,10 @@ def route_to_workflow(
     state: State,
 ) -> Literal[
     "primary_assistant",
-
     "Sales_and_Marketing",
     "Customer_Service",
-    "IVM_Email_Writer"
+    "IVM_Email_Writer",
+    "CRM_Email_suggestor",
 ]:
     dialog_state = state.get("dialog_state")
     if not dialog_state:
@@ -379,14 +426,13 @@ config = {
 }
 
 
-def get_agentic_reply(user_phrase: str, context: str) -> json:
-    
+def get_agentic_reply(custom_prompt: str, context: str) -> str:
     thread_id = str(uuid.uuid4())
 
     config = {"configurable": {"thread_id": thread_id}}
     
     state = {
-        "messages": [("user", user_phrase)],
+        "messages": [("user", custom_prompt)],
         "context": context,
     }
 
@@ -398,4 +444,7 @@ def get_agentic_reply(user_phrase: str, context: str) -> json:
         if isinstance(msg, AIMessage) and msg.content.strip()
     ]
 
-    return assistant_responses[-1]
+    if assistant_responses:
+        return assistant_responses[-1]
+    else:
+        return ""
