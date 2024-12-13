@@ -310,7 +310,7 @@ def add_faq(customer_id: str = Body(...), question: str = Body(...), answer: str
         raise HTTPException(status_code=500, detail=str(e))
     
 @app.post("/ivm/generate_email")
-async def agentic_reply(context: dict = Body(None)):
+async def agentic_reply(data: dict = Body(...)):
     try:
         custom_prompt = """
         The subject of the email is "Quotation Message", do not mention the keyword, subject
@@ -327,13 +327,13 @@ async def agentic_reply(context: dict = Body(None)):
         Do not add "```" at the end of the message
 
 """
-        reply = get_agentic_reply(custom_prompt, context)
+        reply = get_agentic_reply(custom_prompt, data)
         return JSONResponse(content={"reply": reply}, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     
 @app.post(("/crm/suggest_email"))
-async def suggest_email(data: dict = Body(None)):
+async def suggest_email(data: dict = Body(...)):
     try:
         custom_prompt = """
         with this data, as a customer relation management email chatbot, suggest what kind of email you can send to this person, depending on this data, suggest a professional email to be sent to this person.
@@ -343,7 +343,7 @@ async def suggest_email(data: dict = Body(None)):
             
 """
         reply = get_agentic_reply(custom_prompt, data)
-        return JSONResponse(content={"reply": reply}, status_code=200)
+        return JSONResponse(content=reply, status_code=200)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

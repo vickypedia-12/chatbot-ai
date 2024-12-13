@@ -82,9 +82,9 @@ class State(TypedDict):
         ],
         update_dialog_stack,
     ]
-    context: dict
+    data: dict
 
-llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", api_key=google_api_key)
+llm = ChatGoogleGenerativeAI(model="gemini-1.5-pro", api_key=google_api_key)
 
 class Assistant:
     def __init__(self, runnable: Runnable):
@@ -109,7 +109,15 @@ CRM_Email_suggestor_prompt = ChatPromptTemplate.from_messages(
             "Here is the data: {data} Provided, think carefully, and return one Json Object with the Subject for the professional email and the body of the email as a message."
             "Your goal is to suggest one professional mail, depending on the data provided to you."
             "You can use the data provided to you to suggest a professional email."
+            "The Data provided is of user, do not associate it with the sender side, just suggest the email based on the data provided."
             "Don't ask any question from your side, the data provided is enough to suggest a professional email."
+            "Do not input any sender name, in Subject part or the body part, only suggest email based on the data provided."
+            "the data provided is enough, suggest an email for that person based on the data provided."
+            "do no include in the response that you are giving a json data explicitly, just provide the response in the JSON format."
+            "You will be penalized if you create any input fields for the user to fill, just suggest the email based on the data provided."
+            "Do not ask any question from your side, the data provided is enough to suggest a professional email."
+            "You will be penalized for adding Ending and Greetings in the email, just provide the main body of the email."
+            "You will be penalized if you mention the language name in the response."
         ),
         ("placeholder", "{messages}"),
     ]
@@ -124,8 +132,8 @@ ivm_email_writer_prompt = ChatPromptTemplate.from_messages(
         (
             "system",
             "You are an assistant specialized in composing emails for subject provided. "
-            "Here is the context: {context} , provide a summary of the context and write a professional email based on the user's input. "
-            "Your goal is to draft the email based on this context and the user's input, write only email nothing else."
+            "Here is the data: {data} , provide a summary of the data and write a professional email based on the user's input. "
+            "Your goal is to draft the email based on this data and the user's input, write only email nothing else."
             "can you response back in Mail format, dont write anything on who the sender is for now"
         ),
         ("placeholder", "{messages}"),
@@ -426,14 +434,14 @@ config = {
 }
 
 
-def get_agentic_reply(custom_prompt: str, context: str) -> str:
+def get_agentic_reply(custom_prompt: str, data: str) -> str:
     thread_id = str(uuid.uuid4())
 
     config = {"configurable": {"thread_id": thread_id}}
     
     state = {
         "messages": [("user", custom_prompt)],
-        "context": context,
+        "data": data,
     }
 
     final_state = graph.invoke(state, config)
