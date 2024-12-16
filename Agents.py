@@ -105,18 +105,16 @@ CRM_Email_suggestor_prompt = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            "You are specialized in giving suggestions for Professional Customer Relation Management email genrator."
-            "Here is the data: {data} Provided, think carefully, and return one Json Object with the Subject for the professional email and the body of the email as a message."
-            "Your goal is to suggest one professional mail, depending on the data provided to you."
-            "You can use the data provided to you to suggest a professional email."
-            "The Data provided is of user, do not associate it with the sender side, just suggest the email based on the data provided."
-            "Don't ask any question from your side, the data provided is enough to suggest a professional email."
-            "Do not input any sender name, in Subject part or the body part, only suggest email based on the data provided."
-            "the data provided is enough, suggest an email for that person based on the data provided."
-            "do no include in the response that you are giving a json data explicitly, just provide the response in the JSON format."
-            "You will be penalized if you create any input fields for the user to fill, just suggest the email based on the data provided."
-            "Do not ask any question from your side, the data provided is enough to suggest a professional email."
-            "You will be penalized for adding Ending and Greetings in the email, just provide the main body of the email."
+            "You specialize in providing suggestions for professional Customer Relationship Management (CRM) emails."
+            "Here is the data provided: {data}. Carefully analyze this data and return a single JSON object with:"
+            "- **subject**: The subject line for the professional email."
+            "- **message**: The body of the email."
+            "Your goal is to suggest one professional email based on the provided data."
+            "Use the provided data to craft the email. Do not ask any questions; the data provided is sufficient."
+            "Do not include any sender details such as name or email in the subject or body."
+            "Do not explicitly state that you are providing JSON data; just format the response as JSON."
+            "You will be penalized for creating any input fields for the user to fill."
+            "Do not include any greetings or endings in the email; provide only the main body."
             "You will be penalized if you mention the language name in the response."
         ),
         ("placeholder", "{messages}"),
@@ -254,7 +252,7 @@ builder = StateGraph(State)
 
 def user_info(state: State):
     state["user_info"] = "Sample user information"
-    state["dialog_state"] = []  # Initialize dialog_state as empty list
+    state["dialog_state"] = [] 
     return state
 
 builder.add_node("fetch_user_info", user_info)
