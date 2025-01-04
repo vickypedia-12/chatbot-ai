@@ -341,7 +341,27 @@ async def suggest_email(data: dict = Body(...)):
         - **subject**: The subject line for the professional email.
         - **message**: The body of the email.
             
-"""
+        """
+        reply = get_agentic_reply(custom_prompt, data)
+        return JSONResponse(content=reply, status_code=200)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+@app.post("/crm/suggest_followup")
+async def suggest_followup(data: dict = Body(...)):
+    try:
+        custom_prompt = """
+        As a customer service specialist, analyze this enquiry data and provide strategic follow-up suggestions.
+        Consider:
+        - Customer's current status and interest level
+        - Source of reference
+        - Time since last contact
+        - Any specific requirements or queries mentioned
+        
+        Return a JSON object with  talking points, and preparation notes, only return concise keypoints, talk only on gunpoints.
+        """
+
+        data["request_type"] = "follow_up_suggestion"
         reply = get_agentic_reply(custom_prompt, data)
         return JSONResponse(content=reply, status_code=200)
     except Exception as e:
